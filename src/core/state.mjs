@@ -1,5 +1,6 @@
 // Single source of truth. Everything the story knows lives here and survives reloads.
 export const KEY='continuum.v1';
+export const ECHO_KEY='continuum.echo'; // survives "restart"; cleared only by "erase everything"
 export const QUOTA=5;
 
 export function createState(){
@@ -25,20 +26,32 @@ export function createState(){
   flags:{},
   modal:null,       // {name, data}
   ended:false,
-  endings:0
+  endings:0,
+  ending:null,      // null | 'default' | 'hidden'
+  stage:null,       // id of the critical scene currently playing
+  beatStep:{},      // critical scene -> next step (resume point after reload)
+  read:{},          // chatId -> {ms visible, last: last message seen}
+  settings:{sound:true,volume:.8,reduce:false},
+  visitor:null,
+  echo:null,        // the previous player's last warning (second run)
+  echoGhost:false,
+  paused:false
  };
 }
 
 export function load(storage){
  try{
-  const raw=storage?.getItem(KEY);if(!raw)return createState();
-  const s=JSON.parse(raw);if(s.v!==1)return createState();
-  return Object.assign(createState(),s,{modal:s.modal&&s.modal.persist?s.modal:null});
- }catch{return createState();}
+  const raw=storage?.getItem(KEY);if(!raw)return withEcho(createState(),storage);
+  const s=JSON.parse(raw);if(s.v!==1)return withEcho(createState(),storage);
+  return Object.assign(createState(),s,{modal:s.modal&&s.modal.persist?s.modal:null,echo:s.echo||readEcho(storage)});
+ }catch{return withEcho(createState(),storage);}
 }
 
-export function save(storage,s){try{storage?.setItem(KEY,JSON.stringify(s));}catch{}}
-export function wipe(storage){try{storage?.removeItem(KEY);}catch{}}
+function readEcho(storage){try{return JSON.parse(storage?.getItem(ECHO_KEY)||'null');}catch{return null;}}
+function withEcho(s,storage){s.echo=readEcho(storage);return s;}
+export function save(storage,s){try{storage?.setItem(KEY,JSON.stringify(s));if(s.echo)storage?.setItem(ECHO_KEY,JSON.stringify(s.echo));}catch{}}
+export function restart(storage){try{storage?.removeItem(KEY);}catch{}}
+export function wipe(storage){try{storage?.removeItem(KEY);storage?.removeItem(ECHO_KEY);}catch{}}
 
 // ---- chat helpers (pure state, used by both UI and story) ----
 export function chat(s,id){return s.chats.find(c=>c.id===id);}

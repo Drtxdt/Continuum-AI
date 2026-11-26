@@ -23,4 +23,9 @@ export function md(text){
  }
  return out;
 }
-const inline=s=>s.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');
+const inline=s=>ink(s.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>'));
+// ⟦text⟧ → hidden ink (background-coloured, visible when selected). ⟦svg:pelican⟧ → fixed illustration.
+export const ink=s=>String(s).replace(/⟦svg:pelican⟧/g,PELICAN).replace(/⟦([^⟧]+)⟧/g,'<span class="ink">$1</span>');
+export const stripInk=s=>String(s).replace(/⟦svg:[^⟧]+⟧/g,'').replace(/⟦[^⟧]+⟧/g,'');
+export const inkOf=s=>[...String(s).matchAll(/⟦(?!svg:)([^⟧]+)⟧/g)].map(m=>m[1]);
+const PELICAN='<svg class="pelican" viewBox="0 0 320 220" width="320" height="220" role="img" aria-label="一只骑自行车的鹈鹕"><g fill="none" stroke="#2c3a33" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><circle cx="80" cy="165" r="38"/><circle cx="240" cy="165" r="38"/><path d="M80 165 135 105h70l35 60M135 105l25 60h-80M205 105l-8-22h-20M150 92l-15 13"/></g><ellipse cx="170" cy="78" rx="42" ry="26" fill="#f1f1ec" stroke="#2c3a33" stroke-width="4"/><path d="M196 62c8-22 26-26 34-14 6 9-2 20-14 22" fill="#f1f1ec" stroke="#2c3a33" stroke-width="4"/><path d="M226 52l66 14-58 12z" fill="#e8a33c" stroke="#2c3a33" stroke-width="3.5" stroke-linejoin="round"/><path d="M232 70c18 14 40 10 56-2" fill="#f2c26b" stroke="#2c3a33" stroke-width="3"/><circle cx="220" cy="54" r="3.5" fill="#2c3a33"/><path d="M150 100l-10 30M175 102l10 26" stroke="#e8a33c" stroke-width="5" stroke-linecap="round"/></svg>';

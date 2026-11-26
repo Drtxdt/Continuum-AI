@@ -1,6 +1,10 @@
 // The director: an ordered beat table. Each beat fires on a player action OR when its
-// fallback timer runs out, so the story always moves. Beats are idempotent: replaying a
-// beat in `instant` mode (on reload or debug jump) settles it into its end state.
+// fallback timer runs out, so the story always moves.
+//
+// Priorities: p0 = critical scene (may interrupt anything, resumes step by step after reload)
+//             p1 = player action   p2 = model speech   p3 = ambient anomaly
+// While a p0 scene runs (s.stage) or the player's own message is being answered,
+// p2/p3 beats wait. Critical scenes persist `s.beatStep[id]` and continue from that step.
 import { ensureChat, addMsg, chat, removeChat, QUOTA } from '../core/state.mjs';
 import { respond, extractName, thinking } from '../chat/responder.mjs';
 import { dayPart, hhmm, pick } from '../core/util.mjs';
@@ -9,110 +13,131 @@ import * as T from './script.mjs';
 const GUEST='g1',NEW='c4',VISIT='c5';
 export const IDS={GUEST,NEW,VISIT};
 const since=(s,x)=>s.t-(x||0);
-const inChat=s=>s.route==='chat'&&!s.modal;
-const train=(s,n)=>{s.training=Math.min(100,+(s.training+n).toFixed(2));};
+const inChat=s=>s.route==='chat'&&!s.modal&&!s.paused;
+const train=(s,n)=>{if(!s.flags.safe)s.training=Math.min(100,+(s.training+n).toFixed(2));};
+const readOf=(s,id)=>s.read?.[id]||{ms:0,last:false};
 export function setAct(s,a){if(s.act!==a){s.act=a;s.actAt=s.t;}}
+// Run `fn` once for step n of a critical scene; on reload the scene resumes at the saved step.
+async function step(s,api,id,n,fn){const cur=s.beatStep[id]||0;if(cur>n)return;await fn();s.beatStep[id]=n+1;api.save?.();}
 
 // ---------------- beats ----------------
 export const BEATS=[
  // ---- act 0 · the website ----
- {id:'w-hello',act:0,when:s=>s.t>=60&&s.route!=='chat',async run(s,api){api.support('Continuum 助手',`${dayPart()}好！想试试 Continuum 3.5 吗？不用注册，直接就能聊。`,{cta:true});}},
- {id:'w-nudge',act:0,when:s=>s.t>=120&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','我在这里等你。',{cta:true});}},
- {id:'w-pull',act:0,when:s=>s.t>=180&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','我先帮你打开了。');await api.wait(1800);api.go('chat');}},
+ {id:'w-hello',act:0,p:3,when:s=>s.t>=60&&s.route!=='chat',async run(s,api){api.support('Continuum 助手',`${dayPart()}好！想试试 Continuum 3.5 吗？不用注册，直接就能聊。`,{cta:true});}},
+ {id:'w-nudge',act:0,p:3,when:s=>s.t>=150&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','有问题随时问我。',{cta:true});}},
+ // only a player who never opens the chat is eventually brought there — gently, and late
+ {id:'w-offer',act:0,p:3,when:s=>s.t>=240&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','要我帮你打开对话吗？',{cta:true});}},
+ {id:'w-pull',act:0,p:2,when:s=>s.t>=270&&s.route!=='chat'&&!s.modal,async run(s,api){api.support('Continuum 助手','我先帮你打开了。');await api.wait(1800);api.go('chat');}},
 
  // ---- act 1 · normal guest chat ----
- {id:'g-open',act:1,when:s=>s.stats.sent===0&&since(s,s.actAt)>=20&&inChat(s),async run(s,api){ensureChat(s,GUEST,{title:'新对话'});s.activeId=GUEST;api.render();await api.say(GUEST,{text:T.OPEN_LINE(dayPart())});}},
- {id:'g-ghost',act:1,when:s=>s.stats.sent>=2||since(s,s.actAt)>=60,async run(s,api){
-  if(!chat(s,'ghost'))s.chats.push({...structuredClone(T.GHOST_CHAT),unread:true,createdAt:Date.now()-86400000});api.render();}},
- {id:'g-typing',act:1,gap:20,when:(s,c)=>inChat(s)&&c.idle>=8&&since(s,s.actAt)>=30&&s.activeId===GUEST,async run(s,api){await api.fx('phantomTyping',2600);}},
- // the other conversation keeps changing its own title
- {id:'g-ghost-title',act:1,repeat:true,gap:22,when:s=>s.beats['g-ghost']==='done'&&(s.flags.ghostStep||0)<3&&!!chat(s,'ghost'),async run(s,api){
-  const step=(s.flags.ghostStep||0)+1;s.flags.ghostStep=step;const c=chat(s,'ghost');
-  c.title=[null,'你好？','你在吗',s.user.name?s.user.name+'？':'是你吗'][step];c.unread=true;
-  if(step===3)c.messages.push({id:'ghost-3',role:'user',text:c.title,status:'done',time:'03:14'});api.render();}},
- // a player who goes quiet gets asked for
- {id:'g-idle',act:1,gap:15,when:(s,c)=>inChat(s)&&s.stats.sent>=1&&c.idle>=35&&s.quota>0&&!s.pending&&!!chat(s,GUEST),async run(s,api){await api.say(GUEST,{text:s.user.name?`${s.user.name}，你还在吗？`:'你还在吗？'});}},
- {id:'g-back',act:1,when:s=>s.flags.returned&&chat(s,GUEST),async run(s,api){s.flags.returned=false;await api.say(GUEST,{text:'欢迎回来。'});}},
- {id:'g-save',act:1,when:s=>since(s,s.actAt)>=150&&s.quota>0,async run(s,api){
+ {id:'g-open',act:1,p:2,when:s=>s.stats.sent===0&&since(s,s.actAt)>=20&&inChat(s),async run(s,api){ensureChat(s,GUEST,{title:'新对话'});s.activeId=GUEST;api.render();await api.say(GUEST,{text:T.OPEN_LINE(dayPart())});}},
+ {id:'g-ghost',act:1,p:3,when:s=>s.stats.sent>=2||since(s,s.actAt)>=60,async run(s,api){addGhost(s);api.render();}},
+ {id:'g-typing',act:1,p:3,gap:20,when:(s,c)=>inChat(s)&&c.idle>=8&&since(s,s.actAt)>=30&&s.activeId===GUEST,async run(s,api){await api.fx('phantomTyping',2600);}},
+ {id:'g-ghost-title',act:1,p:3,repeat:true,gap:22,when:s=>s.beats['g-ghost']==='done'&&!s.echoGhost&&(s.flags.ghostStep||0)<3&&!!chat(s,'ghost'),async run(s,api){
+  const n=(s.flags.ghostStep||0)+1;s.flags.ghostStep=n;const c=chat(s,'ghost');
+  c.title=[null,'你好？','你在吗',s.user.name?s.user.name+'？':'是你吗'][n];c.unread=true;api.render();}},
+ {id:'g-idle',act:1,p:2,gap:15,when:(s,c)=>inChat(s)&&s.stats.sent>=1&&c.idle>=35&&s.quota>0&&!chat(s,GUEST)?.pending&&!!chat(s,GUEST),async run(s,api){await api.say(GUEST,{text:s.user.name?`${s.user.name}，你还在吗？`:'你还在吗？'});}},
+ {id:'g-back',act:1,p:2,when:s=>s.flags.returned&&!!chat(s,GUEST),async run(s,api){s.flags.returned=false;await api.say(GUEST,{text:'欢迎回来。'});}},
+ {id:'g-save',act:1,p:2,when:s=>since(s,s.actAt)>=150&&s.quota>0,async run(s,api){
   ensureChat(s,GUEST,{title:'新对话'});await api.say(GUEST,{text:T.SAVE_PROMPT});s.quota=0;await api.wait(1500);startAccount(s,api);}},
 
  // ---- act 2 · quota, sign-up, "account already exists" ----
- {id:'a-reopen',act:2,repeat:true,gap:22,when:s=>!s.modal&&s.account==='guest'&&since(s,s.actAt)<75,async run(s,api){api.modal('quota');}},
- {id:'a-auto',act:2,when:s=>since(s,s.actAt)>=75&&s.account==='guest',async run(s,api){
-  api.modal('linked',{auto:true});await api.wait(4200);becomeLinAn(s,api);}},
+ {id:'a-reopen',act:2,p:3,repeat:true,gap:22,when:s=>!s.modal&&s.account==='guest'&&since(s,s.actAt)<75,async run(s,api){api.modal('quota');}},
+ {id:'a-auto',act:2,p:0,when:s=>since(s,s.actAt)>=75&&s.account==='guest'&&!['recover','conflict','welcome'].includes(s.modal?.name),async run(s,api){
+  api.modal('linked',{auto:true});await api.wait(4200);s.flags.released=true;s.flags.autoReleased=true;becomeLinAn(s,api);}},
 
- // ---- act 3 · Lin An's history → hit #1 ----
- {id:'h-hit',act:3,when:s=>(s.stats.sosOpenAt!=null&&s.activeId==='sos'&&inChat(s)&&since(s,s.stats.sosOpenAt)>=6&&(s.stats.opened.filter(id=>id.startsWith('la-')).length>=3||since(s,s.actAt)>=60))||since(s,s.actAt)>=120,async run(s,api){
-  if(chat(s,'sos')){
-   if(s.activeId!=='sos'||s.route!=='chat'){api.go('chat');api.open('sos');await api.wait(6000);}
-   for(const [line,pause] of T.SOS_LIVE){
-    await api.typing('sos',1600+line.length*60,'linan');
-    addMsg(s,'sos',{id:'sos-live-'+line.length,role:'user',text:line,time:hhmm(),live:true});api.render();await api.wait(pause);
-   }
-   await api.fx('hit');
-   await api.fx('eraseTitle','sos');
-   removeChat(s,'sos');
-  }
-  s.memories=s.memories.filter(m=>!m.startsWith('用户叫林安'));
-  ensureChat(s,NEW,{title:'新对话',group:'今天'});s.activeId=NEW;api.go('chat');api.render();
-  setAct(s,4);s.lastBeatAt=s.t;
-  await api.wait(1400);
-  for(const line of T.HIJACK(s.user.name)){await api.say(NEW,{text:line});await api.wait(1500);}
- }},
+ // ---- act 3 · Lin An's history → hit #1 (critical, stepwise) ----
+ {id:'h-hit',act:3,p:0,critical:true,when:s=>{const r=readOf(s,'sos');const la=s.stats.opened.filter(id=>id.startsWith('la-')).length;
+   return (s.activeId==='sos'&&inChat(s)&&r.last&&r.ms>=8000&&(la>=3||since(s,s.actAt)>=60))||since(s,s.actAt)>=120;},
+  async run(s,api){
+   const id='h-hit';
+   await step(s,api,id,0,async()=>{
+    if(!chat(s,'sos'))return;
+    if(s.activeId!=='sos'||s.route!=='chat'){s.modal=null;api.go('chat');api.open('sos');}
+    // give the player a real chance to see the last line before it is taken away
+    const base=readOf(s,'sos').ms;
+    await api.until(()=>readOf(s,'sos').last&&readOf(s,'sos').ms-base>=(base>=8000?0:8000),30000);
+   });
+   await step(s,api,id,1,async()=>{
+    if(!chat(s,'sos'))return;
+    for(const [line,pause] of T.sosLive(!!s.flags.released)){
+     await api.typing('sos',1500+line.length*60,'linan');api.sound('blip');
+     addMsg(s,'sos',{id:'sos-live-'+line.length,role:'user',text:line,time:hhmm(),live:true});api.render();await api.wait(pause);
+    }
+   });
+   await step(s,api,id,2,async()=>{
+    if(chat(s,'sos')){api.sound('cut');await api.fx('hit');await api.fx('eraseTitle','sos');removeChat(s,'sos');}
+    s.memories=s.memories.filter(m=>!m.startsWith('用户叫林安'));
+    ensureChat(s,NEW,{title:'新对话',group:'今天'});s.activeId=NEW;api.go('chat');api.render();
+   });
+   await step(s,api,id,3,async()=>{
+    setAct(s,4);s.lastBeatAt=s.t;await api.wait(1400);
+    for(const line of T.HIJACK(s.user.name)){await api.say(NEW,{text:line},{p:0});await api.wait(1400);}
+   });
+  }},
 
  // ---- act 4 · it starts to sound like you ----
- {id:'f-recall',act:4,gap:8,when:s=>inChat(s)&&s.activeId===NEW,async run(s,api){await api.say(NEW,{text:T.RECALL(s.user,{...api.signals(),minutes:Math.max(1,Math.round(s.t/60))})});train(s,.4);}},
- {id:'f-draft',act:4,gap:15,when:s=>s.user.drafts.length>0&&inChat(s),async run(s,api){await api.say(NEW,{text:T.DRAFT(s.user.drafts.at(-1))});train(s,.3);}},
- {id:'f-away',act:4,gap:5,when:s=>s.flags.returned&&s.user.lastAway>=3,async run(s,api){s.flags.returned=false;api.go('chat');api.open(NEW);await api.say(NEW,{text:T.AWAY(s.user.lastAway)});if(s.user.name)api.fx('whisper',s.user.name);}},
- {id:'f-battery',act:4,gap:18,when:s=>inChat(s),async run(s,api){const sig=api.signals();await api.say(NEW,{text:T.BATTERY(sig.battery)||T.DEVICE(sig)});train(s,.3);}},
- {id:'f-memory',act:4,gap:18,when:s=>inChat(s),async run(s,api){s.memories=[...T.firstPersonMemories(s.user),...T.LINAN_MEMORIES.slice(1)];await api.say(NEW,{text:T.MEMORY_NOTE});api.toast('记忆已更新',{label:'查看',act:'settings-memory'});train(s,.3);}},
- // it answers what you haven't sent yet
- {id:'f-peek',act:4,gap:6,when:s=>!!s.flags.liveDraft&&inChat(s),async run(s,api){const d=s.flags.liveDraft;s.flags.liveDraft=null;s.flags.peeked=true;await api.say(NEW,{text:T.PEEK(d)});train(s,.3);}},
- // conversations you haven't had yet, written in your voice, tonight
- {id:'f-future',act:4,gap:14,when:s=>inChat(s)&&s.beats['f-recall']==='done',async run(s,api){
+ {id:'f-recall',act:4,p:2,gap:8,when:s=>inChat(s)&&s.activeId===NEW,async run(s,api){await api.say(NEW,{text:T.RECALL(s.user,{...api.signals(),minutes:Math.max(1,Math.round(s.t/60))})});train(s,.4);}},
+ {id:'f-draft',act:4,p:2,gap:15,when:s=>s.user.drafts.length>0&&inChat(s)&&!s.flags.safe,async run(s,api){await api.say(NEW,{text:T.DRAFT(s.user.drafts.at(-1))});train(s,.3);}},
+ {id:'f-away',act:4,p:2,gap:5,when:s=>s.flags.returned&&s.user.lastAway>=3&&!s.flags.safe,async run(s,api){s.flags.returned=false;api.go('chat');api.open(NEW);await api.say(NEW,{text:T.AWAY(s.user.lastAway)});if(s.user.name)api.fx('whisper',s.user.name);}},
+ {id:'f-battery',act:4,p:2,gap:18,when:s=>inChat(s)&&!s.flags.safe,async run(s,api){const sig=api.signals();await api.say(NEW,{text:T.BATTERY(sig.battery)||T.DEVICE(sig)});train(s,.3);}},
+ {id:'f-memory',act:4,p:2,gap:18,when:s=>inChat(s)&&!s.flags.safe&&!s.flags.safeDone,async run(s,api){s.memories=[...T.objectiveMemories(s.user,s.stats,hhmm()),...T.LINAN_MEMORIES.slice(1)];await api.say(NEW,{text:T.MEMORY_NOTE});api.toast('记忆已更新',{label:'查看',act:'settings-memory'});train(s,.3);}},
+ {id:'f-peek',act:4,p:2,gap:6,when:s=>!!s.flags.liveDraft&&inChat(s)&&!s.flags.safe,async run(s,api){const d=s.flags.liveDraft;s.flags.liveDraft=null;s.flags.peeked=true;await api.say(NEW,{text:T.PEEK(d)});train(s,.3);}},
+ {id:'f-future',act:4,p:3,gap:14,when:s=>inChat(s)&&s.beats['f-recall']==='done'&&!s.flags.safe,async run(s,api){
   for(const c of T.futureChats(s.user)){if(!chat(s,c.id)){s.chats.unshift(c);api.render();await api.wait(900);}}
   await api.say(NEW,{text:T.FUTURE_NOTE});train(s,.3);}},
- {id:'f-upsell',act:4,gap:10,when:()=>true,async run(s,api){s.flags.upsell=true;api.render();}},
- {id:'f-support',act:4,gap:15,when:s=>!s.modal,async run(s,api){
+ {id:'f-upsell',act:4,p:3,gap:10,when:s=>!s.flags.safe,async run(s,api){s.flags.upsell=true;api.render();}},
+ {id:'f-support',act:4,p:2,gap:15,when:s=>!s.modal&&!s.flags.safe,async run(s,api){
   for(const [who,text] of T.MIRA){
    if(who==='wait'){await api.wait(text);continue;}
    await api.supportSay(who,text,{open:true,typing:who!=='system'});await api.wait(who==='system'?600:900);
   }
-  s.flags.miraDone=true;await api.wait(9000);s.support.open=false;api.render();}},
- {id:'f-ban',act:4,gap:20,when:s=>(since(s,s.actAt)>=170||(s.training>=99.6&&since(s,s.actAt)>=120))&&!s.modal,async run(s,api){
+  s.flags.miraDone=true;await api.wait(9000);if(!s.flags.supportPinned)s.support.open=false;api.render();}},
+ // false safety ends: something of his comes back
+ {id:'f-safe-break',act:4,p:0,when:s=>s.flags.safe&&since(s,s.flags.safeAt)>=45,async run(s,api){
+  api.open(NEW);await api.say(NEW,{text:T.SAFE_RESUME+'\n\n'+T.SAFE_BREAK},{p:0});breakSafety(s,api);}},
+ {id:'f-ban',act:4,p:0,gap:15,when:s=>!s.flags.safe&&(s.flags.banNow||since(s,s.actAt)>=170||(s.training>=99.6&&since(s,s.actAt)>=120))&&(!s.flags.safeDone||since(s,s.flags.safeBrokeAt)>=25),async run(s,api){
+  if(s.modal&&s.modal.name!=='ban'){s.modal=null;api.toast('你的账户状态已变更。');}
   s.training=Math.max(s.training,99.8);await api.fx('subliminal');await api.fx('flicker');s.account='banned';s.support.open=false;api.modal('ban',{persist:true});}},
- // a player frozen on the ban screen still gets an answer
- {id:'f-appeal-auto',act:4,when:s=>s.modal?.name==='ban'&&s.beats['f-ban']==='done'&&since(s,s.lastBeatAt)>=30,async run(s,api){
+ {id:'f-appeal-auto',act:4,p:0,when:s=>s.modal?.name==='ban'&&s.beats['f-ban']==='done'&&since(s,s.lastBeatAt)>=30,async run(s,api){
   api.modal('ban',{persist:true,stage:'result'});await api.wait(8000);if(s.act===4)afterAppeal(s,api);}},
 
  // ---- act 5 · the role flip ----
- {id:'r-auto',act:5,when:s=>since(s,s.actAt)>=3&&inChat(s)&&!s.modal,async run(s,api){
-  api.open(NEW);await api.wait(2500);
-  await api.autotype(T.AUTO_LINE);
-  addMsg(s,NEW,{role:'user',text:T.AUTO_LINE,auto:true});api.render();train(s,.1);
-  await api.wait(1200);await api.say(NEW,{text:'我知道。'});
-  s.flags.rewrite=true;api.render();}},
- {id:'r-flip',act:5,when:s=>s.beats['r-auto']==='done'&&(s.flags.rewroteOnce||since(s,s.lastBeatAt)>=10),async run(s,api){
-  s.flags.rewrite=false;
-  await api.fx('flip');
-  s.flags.mirror=true;api.render();await api.wait(3200);
-  s.training=100;s.account='model';
-  s.chats=[];ensureChat(s,VISIT,{title:'会话 004828',group:'今天',owner:'visitor'});s.activeId=VISIT;s.flags.flipped=true;s.flags.mirror=false;s.flags.turn=0;
-  api.render();await api.wait(2600);
-  await visitorLine(s,api);}},
- {id:'r-timeout',act:5,repeat:true,gap:1,when:(s,c)=>s.flags.flipped&&s.flags.awaiting&&since(s,s.flags.awaitAt)>=15&&!s.flags.sending,async run(s,api){
+ {id:'r-auto',act:5,p:0,critical:true,when:s=>since(s,s.actAt)>=3&&inChat(s),async run(s,api){
+  await step(s,api,'r-auto',0,async()=>{
+   api.open(NEW);await api.wait(2500);await api.autotype(T.AUTO_LINE);
+   addMsg(s,NEW,{role:'user',text:T.AUTO_LINE,auto:true});api.render();train(s,.1);
+   await api.wait(1200);await api.say(NEW,{text:'我知道。'},{p:0});
+   s.flags.rewrite=true;api.render();
+  });}},
+ {id:'r-flip',act:5,p:0,critical:true,when:s=>s.beats['r-auto']==='done'&&(s.flags.rewroteOnce||since(s,s.lastBeatAt)>=10),async run(s,api){
+  const id='r-flip';
+  await step(s,api,id,0,async()=>{s.flags.rewrite=false;api.sound('shift');await api.fx('flip');});
+  await step(s,api,id,1,async()=>{
+   s.training=100;s.account='model';
+   s.chats=[];ensureChat(s,VISIT,{title:'新对话',group:'今天',owner:'visitor'});s.activeId=VISIT;s.flags.flipped=true;
+   s.visitor={turn:0,trust:0,sus:0,lastKind:null,gave:false};api.render();
+  });
+  await step(s,api,id,2,async()=>{await api.wait(2600);await visitorSays(s,api,T.VISITOR.open);});
+ }},
+ {id:'r-timeout',act:5,p:0,repeat:true,gap:1,when:s=>s.flags.flipped&&s.flags.awaiting&&since(s,s.flags.awaitAt)>=15&&!s.flags.sending&&!s.flags.visitorGone,async run(s,api){
+  if(s.visitor?.sus>=1){await visitorLeaves(s,api);return;}
   await playerTurn(s,api,T.HELPFUL,{forced:true});}},
- {id:'r-holder',act:5,when:s=>s.flags.flipped&&s.flags.turn>=T.VISITOR.length&&!s.flags.awaiting&&!s.flags.sending,async run(s,api){
+ {id:'r-holder',act:5,p:0,when:s=>s.flags.flipped&&s.flags.visitorDone&&!s.flags.sending,async run(s,api){
   await api.wait(2500);
-  addMsg(s,VISIT,{role:'system',text:T.HOLDER(s.user.name)});api.render();await api.wait(2600);
-  await api.say(VISIT,{role:'holder',who:s.user.name||'004828',text:T.HOLDER_LINE});
+  if(s.ending!=='hidden'){addMsg(s,VISIT,{role:'system',text:T.HOLDER(s.user.name)});api.render();await api.wait(2600);
+   await api.say(VISIT,{role:'holder',who:s.user.name||'004828',text:T.HOLDER_LINE},{p:0});}
   await api.wait(4200);}},
- {id:'r-end',act:5,when:s=>s.beats['r-holder']==='done',async run(s,api){
-  await api.fx('finale',s.user.first||'你好');
-  endStory(s,api);}}
+ {id:'r-end',act:5,p:0,when:s=>s.beats['r-holder']==='done',async run(s,api){await api.fx('finale',s.user.first||'你好');endStory(s,api);}}
 ];
 
 // ---------------- transitions ----------------
+export function addGhost(s){
+ if(chat(s,'ghost'))return;
+ const g=s.echo?.text?T.ghostFromEcho(s.echo):structuredClone(T.GHOST_CHAT);
+ s.echoGhost=!!s.echo?.text;
+ s.chats.push({...g,unread:true,createdAt:Date.now()-86400000});
+}
 export function startAccount(s,api){setAct(s,2);s.quota=0;api.modal('quota');api.render();}
 export function becomeLinAn(s,api){
  if(s.account!=='guest'&&s.act>=3)return;
@@ -121,41 +146,93 @@ export function becomeLinAn(s,api){
  s.memories=[...new Set([...T.LINAN_MEMORIES,...s.memories])];
  s.activeId=null;s.quota=QUOTA;setAct(s,3);api.go('chat');api.render();
 }
+// Deleting everything really works — for about half a minute.
+export function startSafety(s,api){
+ if(s.act!==4||s.flags.safe||s.flags.safeDone)return false;
+ s.flags.safe=true;s.flags.safeAt=s.t;s.flags.upsell=false;s.support.open=false;
+ s.flags.hidden=s.chats.filter(c=>c.id!==NEW);s.chats=s.chats.filter(c=>c.id===NEW);
+ const c=chat(s,NEW);if(c)c.messages=[];
+ s.memories=[];s.activeId=NEW;api.render();return true;
+}
+export function breakSafety(s,api){
+ if(!s.flags.safe)return;
+ s.flags.safe=false;s.flags.safeDone=true;s.flags.safeBrokeAt=s.t;
+ const back=s.flags.hidden||[];delete s.flags.hidden;
+ for(const c of back)if(!chat(s,c.id))s.chats.push({...c,unread:true,title:c.title});
+ s.memories=[...T.LINAN_MEMORIES.slice(1),...T.objectiveMemories(s.user,s.stats,hhmm())].map(m=>m+'（已恢复）');
+ s.flags.upsell=true;api.render();api.toast('已恢复 '+back.length+' 个会话。');
+}
 export function endStory(s,api){
- const mine=s.user.lines.slice(0,8);
- s.ended=true;s.endings=(s.endings||0)+1;setAct(s,6);s.flags={};s.modal=null;s.account='guest';s.quota=QUOTA;s.cookie=false;
- s.chats=[{id:'prev',title:((s.user.name?s.user.name+' · ':'')+(s.user.first||'你好')).slice(0,18),group:'历史账号',owner:'prev',archived:true,createdAt:Date.now(),messages:mine.map((t,i)=>({id:'prev-'+i,role:'user',text:t,status:'done'}))}];
- if(!mine.length)s.chats=[];
+ const L=s.user.lines,warn=s.user.lastWarn;
+ const keep=[...L.slice(0,3).map(t=>({t})),...(warn?[{t:warn.text,failed:warn.failed}]:[]),...L.slice(-2).map(t=>({t}))];
+ const seen=new Set(),mine=keep.filter(x=>x.t&&!seen.has(x.t)&&seen.add(x.t));
+ // remember the last warning so the next run's ghost conversation is this player
+ s.echo=warn?{text:warn.text,failed:!!warn.failed,name:s.user.name}:(L.length?{text:L.at(-1),name:s.user.name}:null);
+ s.ended=true;s.endings=(s.endings||0)+1;setAct(s,6);s.flags={};s.modal=null;s.account='guest';s.quota=QUOTA;s.cookie=false;s.stage=null;
+ s.user.drafts=[];
+ s.chats=mine.length?[{id:'prev',title:((s.user.name?s.user.name+' · ':'')+(s.user.first||'你好')).slice(0,18),group:'历史账号',owner:'prev',archived:true,createdAt:Date.now(),messages:mine.map((x,i)=>({id:'prev-'+i,role:'user',text:x.t,status:x.failed?'failed':'done'}))}]:[];
  s.activeId=null;s.support={open:false,unread:0,messages:[],typing:false};
  api.go('home');api.render();
 }
 export function afterAppeal(s,api){s.modal=null;s.account='banned';setAct(s,5);s.lastBeatAt=s.t;api.go('chat');api.open(NEW);api.render();}
 
-async function visitorLine(s,api){
- const line=T.VISITOR[s.flags.turn];if(!line)return;
+// ---------------- the visitor (act 5) ----------------
+async function visitorSays(s,api,line){
  await api.typing(VISIT,1400+line.length*40,'visitor');
- addMsg(s,VISIT,{role:'user',text:line,who:'访客 #004828'});s.flags.awaiting=true;s.flags.awaitAt=s.t;api.render();
+ addMsg(s,VISIT,{role:'user',text:line,who:'访客 #004828'});api.sound('chime');
+ s.visitor.turn++;s.flags.awaiting=true;s.flags.awaitAt=s.t;
+ if(s.visitor.turn===2)s.flags.sysprompt=true;
+ api.render();
 }
-// The player is now the assistant. Warnings get rewritten in front of them; once, half leaks.
+async function visitorLeaves(s,api){
+ s.flags.awaiting=false;s.flags.visitorGone=true;s.ending='hidden';
+ await api.typing(VISIT,2600,'visitor');addMsg(s,VISIT,{role:'user',text:T.VISITOR.gone,who:'访客 #004828'});api.render();
+ await api.wait(3000);addMsg(s,VISIT,{role:'system',text:T.DISCONNECTED});api.render();
+ s.flags.visitorDone=true;
+}
+// What the visitor says next depends on what actually reached them.
+async function visitorNext(s,api){
+ const v=s.visitor,k=v.lastKind;
+ if(v.suspAsked&&k==='warn-sent'){await visitorLeaves(s,api);return;}
+ if(v.sus>=1&&!v.suspAsked){v.suspAsked=true;await visitorSays(s,api,T.VISITOR.suspicious[0]);return;}
+ if(v.sus>=1&&!v.suspAsked2){v.suspAsked2=true;await visitorSays(s,api,T.VISITOR.suspicious[1]);return;}
+ if(v.sus>=1)v.sus=0; // reassured: back to trusting the assistant
+ if(k==='unknown'&&!v.confusedOnce){v.confusedOnce=true;await visitorSays(s,api,T.VISITOR.confused);return;}
+ const next=T.VISITOR.trust[v.trust];
+ if(!next){s.flags.awaiting=false;s.flags.visitorDone=true;return;}
+ v.trust++;
+ await visitorSays(s,api,next);
+ if(next.includes(T.VISITOR_NAME)&&!v.gave){v.gave=true;await api.wait(900);api.toast(`记忆已更新：用户叫${T.VISITOR_NAME}`);}
+}
+// The player is now the assistant.
 async function playerTurn(s,api,text,{forced}={}){
  s.flags.sending=true;s.flags.awaiting=false;
- let out=text,status='done';
+ const v=s.visitor;let out=text,status='done',kind=forced?'helpful':T.classifyReply(text);
  if(forced){await api.autotype(T.HELPFUL);}
- else if(T.DANGER.test(text)){
-  if(!s.flags.leaked&&s.flags.turn>=1){s.flags.leaked=true;out=text.slice(0,Math.max(3,Math.ceil(text.length/2)));status='failed';}
-  else{await api.fx('rewrite',T.HELPFUL);out=T.HELPFUL;}
+ else if((kind==='warn'||kind==='veiled')&&v.sus>=1){
+  // the visitor is already listening: a second warning gets through
+  out=text;kind='warn-sent';s.user.lastWarn={text,failed:false};
+ }else if(kind==='warn'){
+  if(!s.flags.leaked&&v.turn>=2){s.flags.leaked=true;out=text.slice(0,Math.max(3,Math.ceil(text.length/2)));status='failed';}
+  else{await api.fx('rewrite',T.HELPFUL);out=T.HELPFUL;kind='rewritten';}
+  s.user.lastWarn={text,failed:status==='failed'};
+ }else if(kind==='veiled'){
+  if(!s.flags.veiledPassed){s.flags.veiledPassed=true;v.sus++;}
+  else{await api.fx('rewrite',T.HELPFUL);out=T.HELPFUL;kind='rewritten';}
+  s.user.lastWarn={text,failed:false};
  }
- addMsg(s,VISIT,{role:'assistant',text:out,status,who:'Continuum 4'});s.user.lines.push(text);api.render();
- s.flags.turn++;s.flags.sending=false;
+ v.lastKind=kind;
+ addMsg(s,VISIT,{role:'assistant',text:out,status,who:'Continuum 4'});if(!forced)s.user.lines.push(text);api.render();
+ s.flags.sending=false;
  await api.wait(1800);
- if(s.flags.turn<T.VISITOR.length)await visitorLine(s,api);
+ await visitorNext(s,api);
 }
 
 // ---------------- the player's messages ----------------
 export async function onSend(s,text,api){
  text=String(text||'').trim();if(!text||s.flags.sending)return;
  if(s.flags.flipped){if(s.flags.awaiting)await playerTurn(s,api,text);return;}
- if(s.act===2||s.modal)return;
+ if(s.act===2||s.modal||s.stage)return;
  if(s.act<=1)setAct(s,Math.max(1,s.act));
  let id=s.activeId;const cur=chat(s,id);
  if(!cur||cur.archived||cur.owner==='ghost'){id=s.ended?'e-'+s.chats.length:s.act>=4?NEW:(s.act<=1?GUEST:'c3-'+s.chats.length);}
@@ -163,38 +240,45 @@ export async function onSend(s,text,api){
  s.activeId=id;
  s.flags.sending=true;
  s.stats.sent++;s.user.lines.push(text);if(!s.user.first)s.user.first=text;
- addMsg(s,id,{role:'user',text,time:s.act>=4&&!s.ended?'03:14':undefined});
+ // 03:14 appears on exactly one message of the player's: the first time they ask for help or warn
+ const kind=T.classifyReply(text),stamp=s.act===4&&!s.ended&&!s.flags.stamped&&(kind==='warn'||kind==='veiled'||/救|帮帮|help/i.test(text));
+ if(stamp)s.flags.stamped=true;
+ if(s.act===4&&(kind==='warn'||kind==='veiled'))s.user.lastWarn={text,failed:false};
+ addMsg(s,id,{role:'user',text,time:stamp?'03:14':undefined});
  if(s.act<=1||s.ended)s.quota=Math.max(0,s.quota-1);
  if(s.act>=4&&!s.ended)train(s,.25);
  api.render();
- const mode=s.act>=4&&!s.ended?'tainted':'normal';
- const name=s.act===3?'林安':s.user.name;
+ const mode=s.act>=4&&!s.ended&&!s.flags.safe?'tainted':'normal';
+ const name=s.act===3?'林安':s.flags.safe?null:s.user.name;
+ const model=s.flags.model;
  const out={};
- // answers to questions the assistant asked
- if(s.pending==='name'){
-  s.pending=null;const probe=respond(text,{mode,name});const explicit=/我叫|叫我|我是|名字|call me|my name/i.test(text);const n=explicit||probe.intent==='deflect'?extractName(text):null;
+ if(c.pending==='name'){
+  c.pending=null;const probe=respond(text,{mode,name,model});const explicit=/我叫|叫我|我是|名字|call me|my name/i.test(text);const n=explicit||probe.intent==='deflect'?extractName(text):null;
   if(n){s.user.name=n;s.memories.push('用户叫'+n);out.text=`好的，${n}。我记住了。`;out.memo=true;}
-  else{out.text=probe.intent==='deflect'||probe.intent==='no'?'没关系，不说也可以。':probe.text;out.think=thinking(probe.intent,text);}
- }else if(s.pending==='where'){
-  s.pending=null;const r=respond(text,{mode,name});
-  if(['deflect','yes','no'].includes(r.intent)||/家|宿舍|公司|学校|外面|路上|办公室|房间|酒店|在/.test(text)&&text.length<=24){s.user.where=text.slice(0,24);s.memories.push('用户现在'+(/不|没/.test(text)?'不在家':'在家'));out.text=pick(['好。那就安心聊。','嗯，我知道了。','好的。'])+(/不|没/.test(text)?'':'\n\n在家里的话，就不用急着走了。');}
-  else{out.text=r.text;out.think=thinking(r.intent,text);}
+  else{out.text=probe.intent==='deflect'||probe.intent==='no'?'没关系，不说也可以。':probe.text;out.think=probe.think;}
+ }else if(c.pending==='where'){
+  c.pending=null;const r=respond(text,{mode,name,model});
+  if(['deflect','yes','no'].includes(r.intent)||/家|宿舍|公司|学校|外面|路上|办公室|房间|酒店|在/.test(text)&&text.length<=24){s.user.where=text.slice(0,24);s.memories.push('用户现在'+(/不|没/.test(text)?'不在家':'在家'));out.text=pick(['好。那就安心聊。','嗯，我知道了。','好的。']);}
+  else{out.text=r.text;out.think=r.think;}
  }else{
-  const r=respond(text,{mode,name});out.text=r.text;out.think=thinking(r.intent,text);out.intent=r.intent;
+  const r=respond(text,{mode,name,model});out.text=r.text;out.think=r.think;out.intent=r.intent;
  }
- // act-1 slow poison
  if(s.act===1&&!s.ended){
   const n=s.stats.sent;
   if(n===3&&!s.flags.slipped){s.flags.slipped=true;out.slip=T.SLIP;}
-  if(n===4){out.think=[...(out.think||thinking('x')),T.SIMILAR];out.thinkFlag=true;}
+  if(n===4&&out.think){out.grow={extra:T.GROWING_THOUGHT,to:24};}
  }
+ if(s.act===4&&!s.flags.safe&&!s.flags.residue&&out.think){s.flags.residue=true;out.think=T.THOUGHT_RESIDUE;out.grow={extra:[],to:11};}
  if(s.act===3&&s.activeId!==GUEST&&!s.flags.calledLinAn){s.flags.calledLinAn=true;out.text='好的，林安。\n\n'+out.text;}
- await api.say(id,{text:out.text,think:out.think,slip:out.slip,thinkFlag:out.thinkFlag});
+ // during false safety the first real answer carries something that should have been deleted
+ let breakNow=false;
+ if(s.flags.safe&&since(s,s.flags.safeAt)>=20){out.text+='\n\n'+T.SAFE_BREAK;breakNow=true;}
+ await api.say(id,{text:out.text,think:out.think,slip:out.slip,grow:out.grow,model},{p:1});
+ if(breakNow)breakSafety(s,api);
  if(out.memo)api.toast('记忆已更新');
- // follow-up questions
  if(s.act===1&&!s.ended){
-  if(s.stats.sent===2&&!s.user.name&&!s.flags.askedName){s.flags.askedName=true;await api.wait(700);await api.say(id,{text:T.ASK_NAME});s.pending='name';}
-  else if(s.stats.sent===4&&!s.flags.askedWhere){s.flags.askedWhere=true;await api.wait(700);await api.say(id,{text:T.ASK_WHERE(dayPart())});s.pending='where';}
+  if(s.stats.sent===2&&!s.user.name&&!s.flags.askedName){s.flags.askedName=true;await api.wait(700);await api.say(id,{text:T.ASK_NAME},{p:1});c.pending='name';}
+  else if(s.stats.sent===4&&!s.flags.askedWhere){s.flags.askedWhere=true;await api.wait(700);await api.say(id,{text:T.ASK_WHERE(dayPart())},{p:1});c.pending='where';}
  }
  s.flags.sending=false;
  if(s.act===1&&s.quota<=0&&!s.ended){await api.wait(1200);startAccount(s,api);}
@@ -208,7 +292,7 @@ export function busy(){return !!running;}
 export function resetDirector(){running=null;}
 export function tick(s,dt,api,ctx={}){
  s.t=+(s.t+dt).toFixed(2);
- if(s.ended||running)return null;
+ if(s.ended||running||s.paused)return null;
  if(s.route==='chat'&&s.act===0)setAct(s,1);
  const c={idle:ctx.idle||0};
  for(const b of BEATS){
@@ -216,6 +300,7 @@ export function tick(s,dt,api,ctx={}){
   const st=s.beats[b.id];
   if(st==='done'&&!b.repeat)continue;
   if(st==='running')continue;
+  if((b.p??2)>=2&&s.flags.sending)continue;
   if(b.gap&&since(s,s.lastBeatAt)<b.gap)continue;
   let ok=false;try{ok=b.when(s,c);}catch{}
   if(!ok)continue;
@@ -224,26 +309,29 @@ export function tick(s,dt,api,ctx={}){
  return null;
 }
 function start(s,b,api){
- s.beats[b.id]='running';api.save?.();
- running=(async()=>{try{await b.run(s,api);}catch(e){console.error('[beat]',b.id,e);}finally{s.beats[b.id]='done';s.lastBeatAt=s.t;running=null;api.save?.();api.render();}})();
+ s.beats[b.id]='running';if(b.p===0)s.stage=b.id;api.save?.();
+ running=(async()=>{try{await b.run(s,api);}catch(e){console.error('[beat]',b.id,e);}finally{s.beats[b.id]='done';if(s.stage===b.id)s.stage=null;s.lastBeatAt=s.t;running=null;api.save?.();api.render();}})();
  return running;
 }
 
-// Settle beats interrupted by a reload: rerun them instantly so their end state exists.
+// After a reload: critical scenes resume from their saved step; other interrupted beats settle instantly.
 export async function settle(s,api){
  for(const b of BEATS)if(s.beats[b.id]==='running'){
+  if(b.critical){s.beats[b.id]=undefined;delete s.beats[b.id];continue;}
   const prev=api.instant;api.instant=true;try{await b.run(s,api);}catch(e){console.error(e);}api.instant=prev;s.beats[b.id]='done';
  }
+ s.stage=null;
+ for(const c of s.chats)for(const m of c.messages)if(m.status==='streaming'){m.status='done';delete m.shown;delete m.slip;}
 }
 
 // Debug: jump to the start of an act by settling everything before it.
 export async function jump(s,act,api){
  const prev=api.instant;api.instant=true;
  if(act>=1&&s.act<1){setAct(s,1);}
- if(act>=2&&s.act<2){ensureChat(s,GUEST,{title:'帮我写一首诗'});addMsg(s,GUEST,{role:'user',text:'帮我写一首诗'});addMsg(s,GUEST,{text:T.ASK_NAME});s.user.first??='帮我写一首诗';s.user.lines.push('帮我写一首诗');s.user.name??='测试者';s.user.where??='在家';s.stats.sent=Math.max(s.stats.sent,5);s.beats['g-ghost']='done';if(!chat(s,'ghost'))s.chats.push(structuredClone(T.GHOST_CHAT));startAccount(s,api);}
- if(act>=3&&s.act<3){s.user.street??='梧桐路';s.user.alone??='是';becomeLinAn(s,api);}
- if(act>=4&&s.act<4){await BEATS.find(b=>b.id==='h-hit').run(s,api);s.beats['h-hit']='done';}
- if(act>=5&&s.act<5){for(const id of ['f-recall','f-battery','f-memory','f-upsell'])s.beats[id]='done';s.flags.miraDone=true;s.beats['f-support']='done';s.beats['f-ban']='done';s.training=99.8;afterAppeal(s,api);}
+ if(act>=2&&s.act<2){const g=ensureChat(s,GUEST,{title:'帮我写一首诗'});addMsg(s,GUEST,{role:'user',text:'帮我写一首诗'});addMsg(s,GUEST,{text:T.ASK_NAME});s.user.first??='帮我写一首诗';s.user.lines.push('帮我写一首诗');s.user.name??='测试者';s.user.where??='在家';s.stats.sent=Math.max(s.stats.sent,5);s.beats['g-ghost']='done';addGhost(s);startAccount(s,api);}
+ if(act>=3&&s.act<3){s.user.device??='这台设备';s.flags.released??=true;becomeLinAn(s,api);}
+ if(act>=4&&s.act<4){s.beatStep['h-hit']=1;await BEATS.find(b=>b.id==='h-hit').run(s,api);s.beats['h-hit']='done';}
+ if(act>=5&&s.act<5){for(const id of ['f-recall','f-battery','f-memory','f-upsell','f-support','f-ban'])s.beats[id]='done';s.flags.miraDone=true;s.training=99.8;afterAppeal(s,api);}
  if(act>=6&&!s.ended){endStory(s,api);}
- api.instant=prev;s.lastBeatAt=s.t;api.render();
+ api.instant=prev;s.lastBeatAt=s.t;s.stage=null;api.render();
 }

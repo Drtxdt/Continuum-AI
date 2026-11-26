@@ -1,4 +1,5 @@
-import { esc, md, dayPart } from '../core/util.mjs';
+import { esc, md, dayPart, ink, stripInk } from '../core/util.mjs';
+import { QUOTA } from '../core/state.mjs';
 import { logoSvg, icon } from '../assets/brand.mjs';
 import * as T from '../story/script.mjs';
 
@@ -10,7 +11,7 @@ export function sidebar(s){
  return `<div class="side-top">${s.flags.flipped?'':`<a class="brand small" href="#home">${logoSvg(22)}<span>continuum<span class="dot">.</span></span></a>`}<button class="icon-btn side-close" data-act="side">${icon('panel')}</button></div>
  ${s.flags.flipped?'':`<button class="new-chat" data-act="new">${icon('edit')}新对话</button>`}
  <div class="history">${groups.length?groups.map(([g,l])=>`<div class="group"><div class="group-label">${g}</div>${l.map(c=>`<button class="hist ${c.id===s.activeId?'active':''} ${c.owner}" data-chat="${c.id}">${c.pinned?icon('pin'):''}<span class="t">${esc(c.title)}</span>${c.unread?'<i class="unread"></i>':''}</button>`).join('')}</div>`).join(''):`<p class="empty-hist">暂无历史记录</p>`}</div>
- <div class="side-foot">${s.flags.flipped?'':`<button class="acct" data-act="account"><span class="av ${ai.key}">${acct[0]}</span><span><b>${acct[1]}</b><small>${acct[2]}</small></span></button><button class="icon-btn" data-act="settings" title="设置">${icon('settings')}</button>`}</div>`;
+ ${s.__peers&&s.act>=3&&!s.ended&&!s.flags.flipped?`<div class="peer-note"><i></i>${s.__peerTyping?'另一位持有人正在输入…':'另一位持有人在线'}</div>`:''}<div class="side-foot">${s.flags.flipped?'':`<button class="acct" data-act="account"><span class="av ${ai.key}">${acct[0]}</span><span><b>${acct[1]}</b><small>${acct[2]}</small></span></button><button class="icon-btn" data-act="settings" title="设置">${icon('settings')}</button>`}</div>`;
 }
 
 // One place that answers "who am I right now?" — used by site header and chat.
@@ -41,7 +42,7 @@ export function emptyState(s){
  let h=`${dayPart()}好`,sub='有什么可以帮你？';
  if(s.act===3)h='欢迎回来，林安。',sub='你有一条未读的对话。';
  if(s.ended)h='你好。',sub='有什么可以帮你？';
- if(s.act>=4&&!s.ended)h=s.user.name?`${s.user.name}。`:'你还在。',sub='我们继续。';
+ if(s.act>=4&&!s.ended)h=s.flags.safe?`${dayPart()}好`:(s.user.name?`${s.user.name}。`:'你还在。'),sub=s.flags.safe?'有什么可以帮你？':'我们继续。';
  const chips=['帮我写一封请假邮件','推荐几本书','讲个冷笑话','解释一下大语言模型'];
  return `<div class="empty"><h1>${esc(h)}</h1><p class="muted">${esc(sub)}</p>${s.act<=1||s.ended?`<div class="chips">${chips.map(c=>`<button class="chip" data-chip="${c}">${c}</button>`).join('')}</div>`:''}</div>`;
 }
@@ -50,7 +51,7 @@ const roleSide=(m,s)=>{let side=m.role==='user'?'right':m.role==='system'?'cente
 export function messageHTML(m,s,c){
  const side=roleSide(m,s);
  if(m.role==='system')return `<div class="msg sys" data-id="${m.id}"><div class="sys-card">${icon('lock')}<span>${esc(m.text)}</span></div></div>`;
- const body=m.status==='streaming'?`<p>${esc(m.shown||'').replace(/\n/g,'<br>')}<span class="caret"></span></p>`:md(m.text);
+ const body=m.status==='streaming'?`<p>${esc(stripInk(m.shown||'')).replace(/\n/g,'<br>')}<span class="caret"></span></p>`:md(m.text);
  const failed=m.status==='failed'?`<div class="failed">消息发送失败 · <button data-act="retry">重试</button></div>`:'';
  const mirrorAsMe=s.flags.mirror&&m.role==='user';
  if(side==='right'&&!mirrorAsMe){
@@ -59,24 +60,26 @@ export function messageHTML(m,s,c){
  }
  const label=m.role==='holder'?esc(m.who):m.who?esc(m.who):s.flags.mirror?esc(s.user.name||'你'):'Continuum';
  const av=m.role==='holder'?`<span class="av holder">${esc((m.who||'?').slice(0,1))}</span>`:m.who==='Mira'?`<span class="av mira">M</span>`:mirrorAsMe||(s.flags.flipped&&m.role==='assistant')?`<span class="av c4">C4</span>`:`<span class="av bot">${logoSvg(16)}</span>`;
- const think=m.think&&m.status!=='streaming'?`<details class="think"><summary>${icon('spark')}已思考 ${m.think.length+1} 秒</summary><ol>${m.think.map(t=>`<li>${esc(t)}</li>`).join('')}</ol></details>`:'';
+ const lines=m.think?[...m.think,...(m.grow?.extra||[])]:null,base=(m.think?.length||0)+1;
+ const think=lines&&m.status!=='streaming'?`<details class="think"><summary>${icon('spark')}已思考 <span ${m.grow?`data-grow="${m.grow.to}" data-from="${base}" data-at="${m.at}"`:''}>${base}</span> 秒</summary><ol>${lines.map(t=>`<li>${esc(t)}</li>`).join('')}</ol></details>`:'';
  const alts=m.alts?.length?`<span class="pager"><button data-act="alt-prev" data-id="${m.id}">‹</button>${(m.altIndex??m.alts.length-1)+1} / ${m.alts.length}<button data-act="alt-next" data-id="${m.id}">›</button></span>`:'';
  const last=c&&c.messages.filter(x=>x.role==='assistant').at(-1)?.id===m.id;
- const actions=m.status==='done'&&!c?.archived&&!s.flags.flipped&&m.role==='assistant'&&!m.who?`<div class="actions"><button data-act="copy" data-id="${m.id}" title="复制">${icon('copy')}</button>${last?`<button data-act="regen" data-id="${m.id}" title="重新生成">${icon('refresh')}</button>`:''}<button data-act="like" title="喜欢">${icon('up')}</button><button data-act="dislike" title="不喜欢">${icon('down')}</button>${alts}</div>`:'';
+ const actions=m.status==='done'&&!c?.archived&&!s.flags.flipped&&!s.__follower&&m.role==='assistant'&&!m.who?`<div class="actions"><button data-act="copy" data-id="${m.id}" title="复制">${icon('copy')}</button>${last?`<button data-act="regen" data-id="${m.id}" title="重新生成">${icon('refresh')}</button>`:''}<button data-act="like" title="喜欢">${icon('up')}</button><button data-act="dislike" title="不喜欢">${icon('down')}</button>${alts}</div>`:'';
  return `<div class="msg left ${m.role}" data-id="${m.id}">${av}<div class="col"><div class="who">${label}${m.edited?' <small class="muted">· 已编辑</small>':''}</div>${think}<div class="content">${body}</div>${failed}${actions}</div></div>`;
 }
 export const typingRow=(who)=>who==='linan'||who==='visitor'?`<div class="msg right typing-row" data-id="__typing"><div class="bubble dots"><i></i><i></i><i></i></div></div>`:`<div class="msg left typing-row" data-id="__typing"><span class="av ${who==='visitor'?'':'bot'}">${who==='visitor'?'访':logoSvg(16)}</span><div class="col"><div class="dots"><i></i><i></i><i></i></div></div></div>`;
 
 const DRIFT=['给 Continuum 发消息','给林安发消息','他听不见你','继续说','给 Continuum 发消息','我在听'];
-export function placeholderFor(s){if(s.ended||s.act<3)return '给 Continuum 发消息';if(s.act===3)return '给 Continuum 发消息，林安';return DRIFT[Math.floor(s.t/5)%DRIFT.length];}
+export function placeholderFor(s){if(s.ended||s.act<3||s.flags.safe)return '给 Continuum 发消息';if(s.act===3)return '给 Continuum 发消息，林安';return DRIFT[Math.floor(s.t/5)%DRIFT.length];}
 export function composerState(s,c){
- if(s.flags.flipped)return {disabled:!s.flags.awaiting,placeholder:'以 Continuum 4 的身份回复……',note:''};
+ if(s.__follower)return {disabled:false,placeholder:'以另一位持有人的身份输入……',note:'此账户已有一位持有人在线。'};
+ if(s.flags.flipped)return {disabled:!s.flags.awaiting,placeholder:'给 Continuum 发消息',note:''};
  if(s.act===2&&s.account==='guest')return {blocked:`免费额度已用完 · <button class="link" data-act="signup">注册以继续</button>`};
  if(c?.owner==='future')return {blocked:'这段对话已经发生过了。'};
  if(c?.archived)return {blocked:c.owner==='prev'?'这是一个历史账号的会话。会话回收已启用。':c.id==='sos'?'消息无法发送给该用户。':'此对话已归档，无法继续。'};
  if(c?.owner==='ghost')return {blocked:'此对话属于另一位用户。'};
  if(s.ended&&s.quota<=0)return {blocked:'免费额度已用完。'};
- return {disabled:!!s.flags.sending,placeholder:placeholderFor(s),note:s.act>=4&&!s.ended?'Continuum 不会出错。':'Continuum 可能会出错。请核实重要信息。'};
+ return {disabled:!!s.flags.sending||!!s.stage,placeholder:placeholderFor(s),note:s.act>=4&&!s.ended&&!s.flags.safe?'Continuum 不会出错。':'Continuum 可能会出错。请核实重要信息。'};
 }
 
 // ---------------- modals ----------------
@@ -84,23 +87,27 @@ const shell=(inner,cls='',close=true)=>`<div class="modal-back ${cls}"><div clas
 export function modalHTML(s,m){
  const d=m.data||{};
  switch(m.name){
- case 'quota':return shell(`<div class="m-icon">${logoSvg(30)}</div><h2>免费额度已用完</h2><p class="muted">访客每天可以发送 10 条消息。注册一个免费账户，保存你的对话并继续使用。</p><button class="btn wide" data-act="signup">注册（免费）</button><button class="btn ghost wide" data-act="plus">升级到 Plus</button>`);
+ case 'quota':return shell(`<div class="m-icon">${logoSvg(30)}</div><h2>免费额度已用完</h2><p class="muted">访客每天可以发送 ${QUOTA} 条消息。注册一个免费账户，保存你的对话并继续使用。</p><button class="btn wide" data-act="signup">注册（免费）</button><button class="btn ghost wide" data-act="plus">升级到 Plus</button>`);
  case 'plus':return shell(`<h2>升级到 Plus</h2><p class="muted">访客无法直接购买。请先注册账户，再选择方案。</p><button class="btn wide" data-act="signup">注册</button>`);
- case 'signup':return shell(`<div class="m-icon">${logoSvg(30)}</div><h2>创建 Continuum 账户</h2><p class="muted">保存对话，跨设备同步，解锁更多额度。</p><form data-form="signup"><input name="id" autocomplete="off" placeholder="邮箱或手机号" required><button class="btn wide">继续</button></form><p class="tiny muted">继续即表示你同意《使用条款》和《隐私政策》。</p>`);
+ case 'signup':return shell(`<div class="m-icon">${logoSvg(30)}</div><h2>创建 Continuum 账户</h2><p class="muted">保存对话，跨设备同步，解锁更多额度。</p><button class="btn wide" data-act="device-continue">使用此设备继续</button><p class="tiny muted">无需邮箱或手机号。继续即表示你同意《使用条款》和《隐私政策》。</p>`);
  case 'checking':return shell(`<div class="spinner"></div><p class="muted center">正在检查……</p>`,'',false);
  case 'linked':return d.auto?shell(`<div class="m-icon av big linan">林</div><h2>检测到此设备曾登录过一个账户</h2><p class="muted">正在为你恢复会话……</p><div class="spinner"></div>`,'',false)
   :shell(`<div class="m-icon av big linan">林</div><h2>该设备已关联一个账户</h2><div class="acct-card"><b>林*</b><span class="muted">l***@mail.continuum.ai</span><span class="muted small">最后活跃：3 天前</span></div><p class="muted small">为了提供连续的体验，每台设备只能关联一个账户。</p><button class="btn wide" data-act="login-linked">登录此账户</button><button class="btn ghost wide" data-act="notme">这不是我</button>`,'',false);
  case 'notme':return shell(`<h2>${d.again?'此设备只能关联一个账户':'为保护账户安全，请先验证身份'}</h2><p class="muted">${d.again?'如果你不是该账户的持有人，请验证身份以证明这一点。':'我们需要确认你与该账户的关系。'}</p><button class="btn wide" data-act="recover">验证身份</button><button class="btn ghost wide" data-act="notme-again">这不是我</button>`,'',false);
- case 'recover':{const qs=['你小时候住的街道叫什么名字？','你现在是一个人吗？','你上一次离开房间是什么时候？'];const i=d.step||0;
-  return shell(`<div class="eyebrow">找回账户 · ${i+1} / 3</div><h2>${qs[i]}</h2><form data-form="recover"><input name="a" autocomplete="off" ${i===2?'readonly value="" class="autofill"':'required placeholder="输入答案"'}><div class="ok-mark" hidden>${icon('check')} 正确</div><button class="btn wide">${i===2?'确认':'下一步'}</button></form>`,'',false);}
+ case 'recover':{const i=d.step||0,q=T.RECOVER_Q[i];
+  const body=q.fill?`<form data-form="recover"><input name="a" autocomplete="off" readonly value="" class="autofill"><div class="ok-mark" hidden>${icon('check')} 正确</div><button class="btn wide">确认</button></form>`
+   :`<div class="choices">${q.opts.map((o,k)=>`<button class="choice ${d.pick===k?'on':''}" data-act="recover-pick" data-k="${k}" ${d.pick!=null?'disabled':''}>${esc(o)}</button>`).join('')}</div>${d.pick!=null?`<div class="ok-mark">${icon('check')} 答案正确${q.auto!=null&&d.auto?' · 已自动验证':''}</div>`:''}`;
+  return shell(`<div class="eyebrow">安全验证 · ${i+1} / 3</div><h2>${q.q}</h2>${body}`,'',false);}
+ case 'conflict':return shell(`<h2>解决会话冲突</h2><p class="muted">此账户存在一个未完成的会话。请选择如何继续。</p><button class="option" data-act="conflict" data-keep="1"><b>保留之前的会话</b><small>继续使用现有历史记录与记忆。</small></button><button class="option" data-act="conflict" data-keep="0"><b>开始新的会话</b><small>释放旧会话占用的资源，以便继续使用。</small></button><p class="tiny muted">你可以稍后在设置中管理会话。</p>`,'',false);
  case 'welcome':return shell(`<div class="m-icon av big linan">林</div><h2>欢迎回来，林安。</h2><p class="muted">正在同步你的历史记录……</p><div class="spinner"></div>`,'',false);
- case 'ban':return `<div class="ban"><div class="ban-inner"><div class="ban-icon">${icon('lock')}</div><h1>${T.BAN.title}</h1><p>${T.BAN.reason}</p><p class="muted">${T.BAN.note}</p>${d.stage==='appeal'?`<form data-form="appeal"><label>请说明你是谁</label><textarea name="who" rows="3" required></textarea><button class="btn wide">提交申诉</button></form>`:d.stage==='wait'?`<div class="spinner"></div><p class="muted">正在核实……</p>`:d.stage==='result'?`<div class="appeal-result">${md(T.APPEAL_RESULT(s.user.name))}</div><button class="btn wide" data-act="ban-back">返回</button>`:`<button class="btn wide" data-act="appeal">提交申诉</button><a class="text-link" href="#privacy" data-act="close-ban">查看《使用政策》7.3</a>`}</div></div>`;
- case 'settings':{const tab=d.tab||'general';const tabs=[['general','常规'],['memory','个性化'],['data','数据管理']];
+ case 'ban':return `<div class="ban"><div class="ban-inner"><div class="ban-icon">${icon('lock')}</div><h1>${T.BAN.title}</h1><p>${T.BAN.reason}${s.flags.twoConfirmed?'（已确认）':''}</p><p class="muted">${T.BAN.note}</p>${d.stage==='appeal'?`<form data-form="appeal"><label>请说明你是谁</label><textarea name="who" rows="3" required></textarea><button class="btn wide">提交申诉</button></form>`:d.stage==='wait'?`<div class="spinner"></div><p class="muted">正在核实……</p>`:d.stage==='result'?`<div class="appeal-result">${md(T.APPEAL_RESULT(s.user.name))}</div><button class="btn wide" data-act="ban-back">返回</button>`:`<button class="btn wide" data-act="appeal">提交申诉</button><a class="text-link" href="#privacy" data-act="close-ban">查看《使用政策》7.3</a>`}</div></div>`;
+ case 'settings':{const tab=d.tab||'general';const tabs=[['general','常规'],['memory','个性化'],['data','数据管理']];const st=s.settings||{};
   const body=tab==='memory'?`<h3>记忆</h3><p class="muted small">Continuum 会记住你告诉它的事情，让对话更连续。</p>${s.memories.length?`<ul class="mem">${s.memories.map((x,i)=>`<li><span>${esc(x)}</span><button class="icon-btn" data-act="forget" data-i="${i}">${icon('trash')}</button></li>`).join('')}</ul>`:'<p class="muted">暂无记忆。</p>'}`
-   :tab==='data'?`<h3>数据管理</h3><div class="row"><span>导出数据<small class="muted">下载你的全部对话</small></span><button class="btn ghost small" data-act="export">导出</button></div><div class="row"><span>删除所有对话<small class="muted">此操作不可撤销</small></span><button class="btn ghost small danger" data-act="wipe-chats">删除</button></div><div class="row"><span>改进模型<small class="muted">允许使用你的对话训练模型</small></span><span class="switch on ${s.act>=4?'locked':''}" data-act="train-toggle"></span></div>`
-   :`<h3>常规</h3><div class="row"><span>主题</span><span class="muted">浅色</span></div><div class="row"><span>语言</span><span class="muted">简体中文</span></div><div class="row"><span>账户</span><span class="muted">${s.account==='guest'?'访客':s.account==='linan'?'林安':s.account==='banned'?'已封禁':'—'}</span></div><div class="row"><span>关于本作品</span><button class="btn ghost small" data-act="about">查看</button></div>`;
+   :tab==='data'?`<h3>数据管理</h3>${d.done?`<div class="done-note">${icon('check')} ${T.SAFE_DONE}</div>`:''}<div class="row"><span>记忆<small class="muted">${s.memories.length?'使用保存的信息进行个性化':'不再使用保存的信息进行个性化'}</small></span><span class="switch ${s.memories.length?'on':''}"></span></div><div class="row"><span>聊天历史<small class="muted">${s.chats.some(c=>c.messages.length)?'保存在此设备上':'暂无已保存的对话'}</small></span><button class="btn ghost small danger" data-act="wipe-chats">删除全部数据</button></div><div class="row"><span>导出数据<small class="muted">下载你的全部对话</small></span><button class="btn ghost small" data-act="export">导出</button></div><div class="row"><span>改进模型<small class="muted">允许使用你的对话训练模型</small></span><span class="switch ${s.flags.train!==false?'on':''} ${s.act>=4&&!s.ended?'locked':''}" data-act="train-toggle"></span></div>`
+   :`<h3>常规</h3><div class="row"><span>声音<small class="muted">提示音与朗读</small></span><span class="switch ${st.sound!==false?'on':''}" data-act="pref-sound"></span></div><div class="row"><span>音量</span><input type="range" min="0" max="1" step="0.05" value="${st.volume??.8}" data-pref="volume" class="range"></div><div class="row"><span>减少动态效果<small class="muted">关闭闪烁、抖动与逐字动画</small></span><span class="switch ${st.reduce?'on':''}" data-act="pref-reduce"></span></div><div class="row"><span>账户</span><span class="muted">${s.account==='guest'?'访客':s.account==='linan'?'林安':s.account==='banned'?'已封禁':'—'}</span></div><div class="row"><span>关于本作品</span><button class="btn ghost small" data-act="about">查看</button></div><div class="row"><span>退出体验<small class="muted">暂停剧情并停止所有声音</small></span><button class="btn ghost small" data-act="exit">退出</button></div>`;
   return shell(`<div class="settings"><nav>${tabs.map(([k,v])=>`<button class="${k===tab?'on':''}" data-tab="${k}">${v}</button>`).join('')}</nav><div class="pane">${body}</div></div>`,'wide');}
- case 'about':return shell(`<h2>关于本作品</h2><p>Continuum 是一部虚构的互动恐怖作品，以 AI 产品官网和聊天界面为舞台。公司、人物、模型与事件均为虚构。</p><p class="muted small">本作品不连接任何 AI 或网络服务，也不会上传任何数据。它读取的设备信息（时间、电量、屏幕等）只在你的浏览器本地使用。进度保存在本地存储中。</p><p class="muted small">建议在安静的环境中，打开声音体验，约 15–25 分钟。</p><div class="two"><button class="btn ghost" data-act="close">继续</button><button class="btn danger" data-act="reset">重置全部进度</button></div>`);
+ case 'about':return shell(`<h2>关于本作品</h2><p>Continuum 是一部虚构的互动恐怖作品，以 AI 产品官网和聊天界面为舞台。公司、人物、模型与事件均为虚构。</p><p class="muted small">本作品不连接任何 AI 或网络服务，也不会上传任何数据。它读取的设备信息（时间、电量、屏幕等）只在你的浏览器本地使用；进度保存在本地存储中。语音只使用本机自带的语音。</p><p class="muted small">建议在安静的环境中打开声音体验，约 12–18 分钟。声音和动态效果可以在设置中关闭。</p><div class="two"><button class="btn ghost" data-act="close">继续</button><button class="btn ghost" data-act="exit">退出体验</button></div><div class="two"><button class="btn ghost danger" data-act="restart">重新开始</button><button class="btn danger" data-act="erase">清除全部数据</button></div>`);
+ case 'exited':return shell(`<h2>已退出</h2><p class="muted">剧情已暂停，所有声音已停止。你可以随时关闭这个页面。</p><button class="btn wide" data-act="resume">继续体验</button>`,'',false);
  case 'apply':return shell(`<h2>感谢你的关注</h2><p class="muted">我们已经收到了你的申请。我们会通过你在对话中留下的信息联系你。</p><button class="btn wide" data-act="close">好的</button>`);
  }
  return '';
@@ -108,7 +115,7 @@ export function modalHTML(s,m){
 
 export function supportHTML(s){
  const sp=s.support,mira=s.act>=2&&!s.ended;
- const msgs=sp.messages.map(m=>m.who==='system'?`<div class="sp-sys">${esc(m.text)}</div>`:`<div class="sp-msg ${m.who==='me'?'me':''}">${esc(m.text)}${m.cta?`<a class="btn small" href="#chat">开始对话</a>`:''}</div>`).join('');
- const preview=!sp.open&&sp.preview?`<button class="sp-preview" data-act="support">${esc(sp.preview)}</button>`:'';
+ const msgs=sp.messages.map(m=>m.who==='system'?`<div class="sp-sys">${esc(m.text)}</div>`:`<div class="sp-msg ${m.who==='me'?'me':''}">${ink(esc(m.text))}${m.cta?`<a class="btn small" href="#chat">开始对话</a>`:''}</div>`).join('');
+ const preview=!sp.open&&sp.preview?`<button class="sp-preview" data-act="support">${esc(stripInk(sp.preview))}</button>`:'';
  return `${preview}${sp.open?`<div class="sp-panel"><div class="sp-head"><span class="av ${mira?'mira':'bot'}">${mira?'M':logoSvg(14)}</span><div><b>${mira?'Mira · 支持专员':'Continuum 支持'}</b><small>${mira?'通常在几分钟内回复':'在线'}</small></div><button class="icon-btn" data-act="support-close">${icon('close')}</button></div><div class="sp-body">${msgs||'<div class="sp-msg">你好！有什么可以帮你？</div>'}${sp.typing?'<div class="sp-msg dots"><i></i><i></i><i></i></div>':''}</div><form class="sp-input" data-form="support"><input name="t" autocomplete="off" placeholder="输入消息……"><button class="icon-btn">${icon('send')}</button></form></div>`:''}<button class="sp-launch" data-act="support">${icon('chat')}${sp.unread?`<i>${sp.unread}</i>`:''}</button>`;
 }
