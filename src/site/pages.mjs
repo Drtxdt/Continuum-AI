@@ -2,6 +2,7 @@ import { esc, md } from '../core/util.mjs';
 import { IMAGES, logoSvg, icon } from '../assets/brand.mjs';
 import { PARTNER_IDENTITIES, partnerLogo } from '../assets/partners.mjs';
 import { CUSTOMER_CASE_STUDIES } from './customers.mjs';
+import { accountChip } from '../chat/view.mjs';
 import { ARTICLES, MODELS, JOBS, STATUS, INCIDENTS, PRIVACY, PLANS, SYSTEM_CARD, epilogueArticle } from './content.mjs';
 
 export const phase=s=>s.ended?'epilogue':s.act>=4?'tainted':'normal';
@@ -12,7 +13,7 @@ const allArticles=s=>s.ended?[epilogueArticle(s.user.name,s.user.first),...ARTIC
 
 function header(s){
  const cta=s.ended?'体验 Continuum 4':'体验 Continuum';
- return `<header class="site-header">${brand()}<nav class="site-nav">${L('models','模型')}${L('research','研究')}${L('customers','客户')}${L('pricing','定价')}${L('careers','加入我们')}</nav><div class="site-actions">${L('chat','登录','muted-link')}<a class="btn" href="#chat">${cta} ${icon('arrow')}</a></div></header>`;
+ return `<header class="site-header">${brand()}<nav class="site-nav">${L('models','模型')}${L('research','研究')}${L('customers','客户')}${L('pricing','定价')}${L('careers','加入我们')}</nav><div class="site-actions">${accountChip(s)}<a class="btn" href="#chat">${cta} ${icon('arrow')}</a></div></header>`;
 }
 function footer(s){
  const visitors=s.ended?2:s.act>=3?2:1;
@@ -60,8 +61,9 @@ function models(s){
 }
 
 function pricing(s){
- const p=phase(s),plans=p==='normal'?PLANS.normal:PLANS.tainted;
- return `<section class="page-intro center"><div class="eyebrow">套餐与定价</div><h1>${p==='normal'?'选择适合你的方案':'你已经付过了'}</h1><p class="lead muted">${p==='normal'?'从免费开始，随时升级。':'我们只收一种货币。'}</p></section><section class="section plan-grid ${p}">${plans.map(pl=>`<div class="plan ${pl.hot?'hot':''}">${pl.hot?'<span class="badge">'+(p==='normal'?'最受欢迎':'推荐')+'</span>':''}<h3>${pl.name}</h3><div class="price">${pl.price}<small>${pl.per}</small></div><p class="muted">${pl.desc}</p><ul>${pl.feat.map(f=>`<li>${icon('check')}${f}</li>`).join('')}</ul><button class="btn ${pl.hot?'':'ghost'} wide" data-act="plan" data-plan="${pl.name}">${pl.cta}</button></div>`).join('')}</section>
+ const p=phase(s);let plans=p==='normal'?PLANS.normal:PLANS.tainted;
+ if(p==='normal'){const cur=s.account==='linan'?'Plus':'Free';plans=plans.map(pl=>({...pl,cta:pl.name===cur?(s.account==='linan'?'当前方案 · 林安':'当前方案'):pl.cta,current:pl.name===cur}));}
+ return `<section class="page-intro center"><div class="eyebrow">套餐与定价</div><h1>${p==='normal'?'选择适合你的方案':'你已经付过了'}</h1><p class="lead muted">${p==='normal'?'从免费开始，随时升级。':'我们只收一种货币。'}</p></section><section class="section plan-grid ${p}">${plans.map(pl=>`<div class="plan ${pl.hot?'hot':''}">${pl.hot?'<span class="badge">'+(p==='normal'?'最受欢迎':'推荐')+'</span>':''}<h3>${pl.name}</h3><div class="price">${pl.price}<small>${pl.per}</small></div><p class="muted">${pl.desc}</p><ul>${pl.feat.map(f=>`<li>${icon('check')}${f}</li>`).join('')}</ul><button class="btn ${pl.hot&&!pl.current?'':'ghost'} wide" data-act="plan" data-plan="${pl.name}" ${pl.current?'aria-current="true"':''}>${pl.cta}</button></div>`).join('')}</section>
  <section class="section faq"><h2>常见问题</h2>${[['访客模式真的不需要注册吗？','是的。打开对话即可使用。访客会话会在这台设备上延续。'],['我可以随时取消吗？','可以。'+(p==='normal'?'取消后，你的订阅将在当期结束时停止。':'取消后，我们会继续替你使用。')],['我的数据会被用于训练吗？','消费者产品中的对话可能被用于改进模型，包括人格连续性训练。'],['我可以删除账户吗？','可以。详见隐私政策第 5 条。']].map(([q,a])=>`<details><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}</section>`;
 }
 

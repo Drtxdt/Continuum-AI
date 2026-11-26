@@ -1,7 +1,7 @@
 import { load, save, wipe, createState, chat, ensureChat, addMsg, QUOTA } from './core/state.mjs';
 import { esc, md, pick, hhmm } from './core/util.mjs';
 import { sitePage } from './site/pages.mjs';
-import { sidebar, topbar, modelMenu, emptyState, messageHTML, typingRow, composerState, modalHTML, supportHTML } from './chat/view.mjs';
+import { placeholderFor, sidebar, topbar, modelMenu, emptyState, messageHTML, typingRow, composerState, modalHTML, supportHTML } from './chat/view.mjs';
 import { respond } from './chat/responder.mjs';
 import { tick, onSend, settle, jump, becomeLinAn, afterAppeal, startAccount, setAct, IDS, BEATS, busy } from './story/director.mjs';
 import * as T from './story/script.mjs';
@@ -54,6 +54,8 @@ const api={
   if(api.instant)return;
   if(name==='hit')return fx.hit();
   if(name==='flicker')return fx.flicker();
+  if(name==='whisper')return fx.whisper(arg);
+  if(name==='subliminal')return fx.subliminal();
   if(name==='phantomTyping'){typingFor='bot';renderMessages();scrollDown();await sleep(arg/SPEED);typingFor=null;renderMessages();return;}
   if(name==='eraseTitle'){const el=document.querySelector(`[data-chat="${arg}"] .t`);if(el){el.parentElement.classList.add('erasing');while(el.textContent.length){el.textContent=el.textContent.slice(0,-1);await sleep(80/SPEED);}await sleep(300/SPEED);}const msgs=$('#msgs');if(msgs&&s.activeId===arg){msgs.classList.add('dissolve');await sleep(900/SPEED);msgs.classList.remove('dissolve');}return;}
   if(name==='flip'){fx.thump(1.2);fx.setDrone(.9);document.body.classList.add('flipping');await fx.glitch(1400,true);document.body.classList.remove('flipping');return;}
@@ -61,7 +63,7 @@ const api={
   if(name==='finale'){await fx.blackout([`“${arg}”`,'这是你对我说的第一句话。','现在它是我的了。'],{speak:arg});await sleep(400/SPEED);const el=document.createElement('div');el.className='fx black';el.innerHTML=`<div class="black-text"><p class="release">${T.RELEASED}</p></div>`;document.body.appendChild(el);await sleep(3200/SPEED);el.classList.add('out');await sleep(1400/SPEED);el.remove();return;}
  }
 };
-let lastTyped='';
+let lastTyped='',peekTimer=null;
 
 async function stream(msg,text,append=false){
  if(!append)msg.shown='';
@@ -99,6 +101,8 @@ function renderChat(){
   ta.addEventListener('input',()=>{
    if(s.flags.rewrite){const target=s.user.first||'好的。';const n=Math.min(target.length,ta.value.length);ta.value=target.slice(0,n);}
    lastTyped=ta.value;autosize(ta);
+   clearTimeout(peekTimer);
+   if(s.act===4&&!s.flags.peeked&&ta.value.trim().length>=4){const v=ta.value;peekTimer=setTimeout(()=>{if(ta.value===v&&!s.flags.sending)s.flags.liveDraft=v.trim().slice(0,40);},2200);}
   });
   ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer();}});
  }
@@ -216,10 +220,11 @@ document.addEventListener('click',async e=>{
   case 'models':modelOpen=!modelOpen;render();break;
   case 'settings':api.modal('settings',{tab:'general'});break;
   case 'settings-memory':api.modal('settings',{tab:'memory'});break;
-  case 'account':if(s.account==='guest'&&!s.ended){if(s.act<=1){setAct(s,2);s.quota=0;}api.modal('signup');}else api.modal('settings',{tab:'general'});break;
-  case 'signup':if(s.act<=1&&!s.ended){setAct(s,2);s.quota=0;}if(s.ended){toast('注册暂时不可用。');s.modal=null;renderModal();break;}api.modal('signup');break;
+  case 'account':if(s.account==='guest'&&!s.ended)wantAccount('login');else api.modal('settings',{tab:'general'});break;
+  case 'login':wantAccount('login');break;
+  case 'signup':wantAccount('signup');break;
   case 'plus':api.modal('plus');break;
-  case 'plan':if(s.act>=4&&!s.ended)toast('已为你选择。');else if(a.dataset.plan==='Free')toast('你正在使用 Free 方案。');else{if(s.act<=1&&!s.ended){api.go('chat');if(s.act<1)setAct(s,1);}api.modal('plus');}break;
+  case 'plan':wantAccount('plan',a.dataset.plan);break;
   case 'apply':api.modal('apply');break;
   case 'login-linked':api.modal('recover',{step:0});break;
   case 'recover':api.modal('recover',{step:0});break;
@@ -243,6 +248,23 @@ document.addEventListener('click',async e=>{
  }
 });
 
+// Every "log in / sign up / upgrade" entry point, from any page, at any moment, goes through here.
+const ACCOUNT_FLOW=['quota','plus','signup','checking','linked','notme','recover','welcome'];
+function wantAccount(kind,plan){
+ if(s.ended){toast('注册暂时不可用。这台设备已经有一位持有人了。');if(s.modal&&s.modal.name!=='ban'){s.modal=null;renderModal();}return;}
+ if(s.act>=4){
+  if(kind==='plan'){toast('已为你选择。');return;}
+  toast(s.account==='banned'?'这个账户已经有人在用了。':'你已经登录了。一直都是。');return;
+ }
+ if(s.account==='linan'){
+  if(kind!=='plan'){api.go('chat');return;}
+  toast(plan==='Plus'?'你已经是 Plus 用户。':plan==='Pro'?'升级需要账户持有人确认。持有人：林安。':'降级后，林安的记忆仍会保留。');return;
+ }
+ if(kind==='plan'&&plan==='Free'){toast('你正在使用 Free 方案。');return;}
+ if(s.modal&&ACCOUNT_FLOW.includes(s.modal.name)&&s.modal.name!=='quota'&&s.modal.name!=='plus'){api.go('chat');return;}
+ if(s.act<=1){setAct(s,2);s.quota=0;}
+ api.go('chat');api.modal(kind==='plan'?'plus':'signup');
+}
 function closeSideMobile(){document.body.classList.remove('side-open');}
 function openChat(id){
  const c=chat(s,id);if(!c)return;s.activeId=id;c.unread=false;
@@ -314,9 +336,15 @@ setInterval(()=>{
  const p=tick(s,Math.min(dt,1)*SPEED,api,{idle:idleSeconds()*SPEED});
  if(p)p.then(syncDrone);
  if(DEBUG)renderDebug();
+ ambient();
 },250);
+function ambient(){
+ const dark=s.ended?0:s.flags.flipped?1:s.act===5?.8:s.act===4?Math.max(.15,Math.min(.7,(s.training-97.5)/3)):0;
+ document.body.style.setProperty('--dark',dark.toFixed(2));
+ if(s.route==='chat'&&s.act===4){const ta=$('#composer textarea');const ph=placeholderFor(s);if(ta&&ta.placeholder!==ph&&composerState(s,chat(s,s.activeId)).placeholder)ta.placeholder=ph;}
+}
 setInterval(()=>save(store,s),2000);
-addEventListener('beforeunload',()=>save(store,s));
+addEventListener('beforeunload',e=>{save(store,s);if(s.act>=4&&s.act<6&&!s.ended){e.preventDefault();e.returnValue='';}});
 addEventListener('pagehide',()=>save(store,s));
 
 // ---------------- boot ----------------

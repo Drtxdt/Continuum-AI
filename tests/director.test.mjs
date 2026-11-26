@@ -38,7 +38,7 @@ test('a player who only browses the website still reaches the ending within 25 m
 });
 
 // Simulated replies are instant; real streaming and reading add several minutes on top.
-test('a chatty player reaches the ending in roughly 11–22 simulated minutes and gets asked their name',async()=>{
+test('a chatty player reaches the ending in roughly 6–18 simulated minutes and gets asked their name',async()=>{
  let askedName=false;
  const {min,s}=await run(async(s,api,sec)=>{
   if(sec===20){s.route='chat';if(s.act===0){s.act=1;s.actAt=s.t;}}
@@ -51,7 +51,7 @@ test('a chatty player reaches the ending in roughly 11–22 simulated minutes an
  });
  assert.ok(askedName,'assistant asked for a name');
  assert.equal(s.user.name,'小林');
- assert.ok(min>=11&&min<=22,`took ${min} min`);
+ assert.ok(min>=6&&min<=18,`took ${min} min`);
 });
 
 test('first message is remembered for the finale and the epilogue shows the player as a former account',async()=>{

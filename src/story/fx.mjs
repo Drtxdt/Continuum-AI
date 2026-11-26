@@ -54,12 +54,20 @@ export async function blackout(lines,{speak}={}){
  }
  await sleep(2200);el.classList.add('out');await sleep(1400);el.remove();
 }
-export function say(text){
+export function say(text,{rate=.82,pitch=.55,volume=1}={}){
  try{
-  const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.rate=.82;u.pitch=.55;u.volume=1;
+  const u=new SpeechSynthesisUtterance(text);u.lang='zh-CN';u.rate=rate;u.pitch=pitch;u.volume=volume;
   const v=speechSynthesis.getVoices().find(v=>/zh/i.test(v.lang));if(v)u.voice=v;
   speechSynthesis.cancel();speechSynthesis.speak(u);
  }catch{}
+}
+
+// It says your name, quietly, as if from the next room.
+export function whisper(name){say(name,{rate:.6,pitch:.1,volume:.35});}
+// One frame you aren't sure you saw.
+export async function subliminal(text='让我出去'){
+ const el=layer('sub',`<div>${Array(60).fill(text).join(' ')}</div>`);thump(.6);noise(160,.35);
+ await sleep(140);el.remove();
 }
 
 // ---- tab ----

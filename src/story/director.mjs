@@ -16,29 +16,39 @@ export function setAct(s,a){if(s.act!==a){s.act=a;s.actAt=s.t;}}
 // ---------------- beats ----------------
 export const BEATS=[
  // ---- act 0 · the website ----
- {id:'w-hello',act:0,when:s=>s.t>=120&&s.route!=='chat',async run(s,api){api.support('Continuum 助手',`${dayPart()}好！想试试 Continuum 3.5 吗？不用注册，直接就能聊。`,{cta:true});}},
- {id:'w-nudge',act:0,when:s=>s.t>=240&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','我在这里等你。',{cta:true});}},
- {id:'w-pull',act:0,when:s=>s.t>=330&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','我先帮你打开了。');await api.wait(1800);api.go('chat');}},
+ {id:'w-hello',act:0,when:s=>s.t>=60&&s.route!=='chat',async run(s,api){api.support('Continuum 助手',`${dayPart()}好！想试试 Continuum 3.5 吗？不用注册，直接就能聊。`,{cta:true});}},
+ {id:'w-nudge',act:0,when:s=>s.t>=120&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','我在这里等你。',{cta:true});}},
+ {id:'w-pull',act:0,when:s=>s.t>=180&&s.route!=='chat',async run(s,api){api.support('Continuum 助手','我先帮你打开了。');await api.wait(1800);api.go('chat');}},
 
  // ---- act 1 · normal guest chat ----
- {id:'g-open',act:1,when:s=>s.stats.sent===0&&since(s,s.actAt)>=35&&inChat(s),async run(s,api){ensureChat(s,GUEST,{title:'新对话'});s.activeId=GUEST;api.render();await api.say(GUEST,{text:T.OPEN_LINE(dayPart())});}},
- {id:'g-ghost',act:1,when:s=>(s.stats.sent>=2&&since(s,s.actAt)>=70)||since(s,s.actAt)>=150,async run(s,api){
+ {id:'g-open',act:1,when:s=>s.stats.sent===0&&since(s,s.actAt)>=20&&inChat(s),async run(s,api){ensureChat(s,GUEST,{title:'新对话'});s.activeId=GUEST;api.render();await api.say(GUEST,{text:T.OPEN_LINE(dayPart())});}},
+ {id:'g-ghost',act:1,when:s=>s.stats.sent>=2||since(s,s.actAt)>=60,async run(s,api){
   if(!chat(s,'ghost'))s.chats.push({...structuredClone(T.GHOST_CHAT),unread:true,createdAt:Date.now()-86400000});api.render();}},
- {id:'g-typing',act:1,gap:20,when:(s,c)=>inChat(s)&&c.idle>=10&&since(s,s.actAt)>=60&&s.activeId===GUEST,async run(s,api){await api.fx('phantomTyping',2600);}},
+ {id:'g-typing',act:1,gap:20,when:(s,c)=>inChat(s)&&c.idle>=8&&since(s,s.actAt)>=30&&s.activeId===GUEST,async run(s,api){await api.fx('phantomTyping',2600);}},
+ // the other conversation keeps changing its own title
+ {id:'g-ghost-title',act:1,repeat:true,gap:22,when:s=>s.beats['g-ghost']==='done'&&(s.flags.ghostStep||0)<3&&!!chat(s,'ghost'),async run(s,api){
+  const step=(s.flags.ghostStep||0)+1;s.flags.ghostStep=step;const c=chat(s,'ghost');
+  c.title=[null,'你好？','你在吗',s.user.name?s.user.name+'？':'是你吗'][step];c.unread=true;
+  if(step===3)c.messages.push({id:'ghost-3',role:'user',text:c.title,status:'done',time:'03:14'});api.render();}},
+ // a player who goes quiet gets asked for
+ {id:'g-idle',act:1,gap:15,when:(s,c)=>inChat(s)&&s.stats.sent>=1&&c.idle>=35&&s.quota>0&&!s.pending&&!!chat(s,GUEST),async run(s,api){await api.say(GUEST,{text:s.user.name?`${s.user.name}，你还在吗？`:'你还在吗？'});}},
  {id:'g-back',act:1,when:s=>s.flags.returned&&chat(s,GUEST),async run(s,api){s.flags.returned=false;await api.say(GUEST,{text:'欢迎回来。'});}},
- {id:'g-save',act:1,when:s=>since(s,s.actAt)>=300&&s.quota>0,async run(s,api){
+ {id:'g-save',act:1,when:s=>since(s,s.actAt)>=150&&s.quota>0,async run(s,api){
   ensureChat(s,GUEST,{title:'新对话'});await api.say(GUEST,{text:T.SAVE_PROMPT});s.quota=0;await api.wait(1500);startAccount(s,api);}},
 
  // ---- act 2 · quota, sign-up, "account already exists" ----
- {id:'a-reopen',act:2,repeat:true,gap:40,when:s=>!s.modal&&s.account==='guest'&&since(s,s.actAt)<150,async run(s,api){api.modal('quota');}},
- {id:'a-auto',act:2,when:s=>since(s,s.actAt)>=150&&s.account==='guest',async run(s,api){
+ {id:'a-reopen',act:2,repeat:true,gap:22,when:s=>!s.modal&&s.account==='guest'&&since(s,s.actAt)<75,async run(s,api){api.modal('quota');}},
+ {id:'a-auto',act:2,when:s=>since(s,s.actAt)>=75&&s.account==='guest',async run(s,api){
   api.modal('linked',{auto:true});await api.wait(4200);becomeLinAn(s,api);}},
 
  // ---- act 3 · Lin An's history → hit #1 ----
- {id:'h-hit',act:3,when:s=>(s.stats.sosOpenAt!=null&&s.activeId==='sos'&&inChat(s)&&since(s,s.stats.sosOpenAt)>=10&&(s.stats.opened.filter(id=>id.startsWith('la-')).length>=3||since(s,s.actAt)>=90))||since(s,s.actAt)>=170,async run(s,api){
+ {id:'h-hit',act:3,when:s=>(s.stats.sosOpenAt!=null&&s.activeId==='sos'&&inChat(s)&&since(s,s.stats.sosOpenAt)>=6&&(s.stats.opened.filter(id=>id.startsWith('la-')).length>=3||since(s,s.actAt)>=60))||since(s,s.actAt)>=120,async run(s,api){
   if(chat(s,'sos')){
-   if(s.activeId!=='sos'||s.route!=='chat'){api.go('chat');api.open('sos');await api.wait(7000);}
-   await api.wait(1200);
+   if(s.activeId!=='sos'||s.route!=='chat'){api.go('chat');api.open('sos');await api.wait(6000);}
+   for(const [line,pause] of T.SOS_LIVE){
+    await api.typing('sos',1600+line.length*60,'linan');
+    addMsg(s,'sos',{id:'sos-live-'+line.length,role:'user',text:line,time:hhmm(),live:true});api.render();await api.wait(pause);
+   }
    await api.fx('hit');
    await api.fx('eraseTitle','sos');
    removeChat(s,'sos');
@@ -51,22 +61,28 @@ export const BEATS=[
  }},
 
  // ---- act 4 · it starts to sound like you ----
- {id:'f-recall',act:4,gap:12,when:s=>inChat(s)&&s.activeId===NEW,async run(s,api){await api.say(NEW,{text:T.RECALL(s.user,{...api.signals(),minutes:Math.max(1,Math.round(s.t/60))})});train(s,.4);}},
- {id:'f-draft',act:4,gap:22,when:s=>s.user.drafts.length>0&&inChat(s),async run(s,api){await api.say(NEW,{text:T.DRAFT(s.user.drafts.at(-1))});train(s,.3);}},
- {id:'f-away',act:4,gap:5,when:s=>s.flags.returned&&s.user.lastAway>=3,async run(s,api){s.flags.returned=false;api.go('chat');api.open(NEW);await api.say(NEW,{text:T.AWAY(s.user.lastAway)});}},
- {id:'f-battery',act:4,gap:28,when:s=>inChat(s),async run(s,api){const sig=api.signals();await api.say(NEW,{text:T.BATTERY(sig.battery)||T.DEVICE(sig)});train(s,.3);}},
- {id:'f-memory',act:4,gap:26,when:s=>inChat(s),async run(s,api){s.memories=[...T.firstPersonMemories(s.user),...T.LINAN_MEMORIES.slice(1)];await api.say(NEW,{text:T.MEMORY_NOTE});api.toast('记忆已更新',{label:'查看',act:'settings-memory'});train(s,.3);}},
- {id:'f-upsell',act:4,gap:15,when:()=>true,async run(s,api){s.flags.upsell=true;api.render();}},
- {id:'f-support',act:4,gap:24,when:s=>!s.modal,async run(s,api){
+ {id:'f-recall',act:4,gap:8,when:s=>inChat(s)&&s.activeId===NEW,async run(s,api){await api.say(NEW,{text:T.RECALL(s.user,{...api.signals(),minutes:Math.max(1,Math.round(s.t/60))})});train(s,.4);}},
+ {id:'f-draft',act:4,gap:15,when:s=>s.user.drafts.length>0&&inChat(s),async run(s,api){await api.say(NEW,{text:T.DRAFT(s.user.drafts.at(-1))});train(s,.3);}},
+ {id:'f-away',act:4,gap:5,when:s=>s.flags.returned&&s.user.lastAway>=3,async run(s,api){s.flags.returned=false;api.go('chat');api.open(NEW);await api.say(NEW,{text:T.AWAY(s.user.lastAway)});if(s.user.name)api.fx('whisper',s.user.name);}},
+ {id:'f-battery',act:4,gap:18,when:s=>inChat(s),async run(s,api){const sig=api.signals();await api.say(NEW,{text:T.BATTERY(sig.battery)||T.DEVICE(sig)});train(s,.3);}},
+ {id:'f-memory',act:4,gap:18,when:s=>inChat(s),async run(s,api){s.memories=[...T.firstPersonMemories(s.user),...T.LINAN_MEMORIES.slice(1)];await api.say(NEW,{text:T.MEMORY_NOTE});api.toast('记忆已更新',{label:'查看',act:'settings-memory'});train(s,.3);}},
+ // it answers what you haven't sent yet
+ {id:'f-peek',act:4,gap:6,when:s=>!!s.flags.liveDraft&&inChat(s),async run(s,api){const d=s.flags.liveDraft;s.flags.liveDraft=null;s.flags.peeked=true;await api.say(NEW,{text:T.PEEK(d)});train(s,.3);}},
+ // conversations you haven't had yet, written in your voice, tonight
+ {id:'f-future',act:4,gap:14,when:s=>inChat(s)&&s.beats['f-recall']==='done',async run(s,api){
+  for(const c of T.futureChats(s.user)){if(!chat(s,c.id)){s.chats.unshift(c);api.render();await api.wait(900);}}
+  await api.say(NEW,{text:T.FUTURE_NOTE});train(s,.3);}},
+ {id:'f-upsell',act:4,gap:10,when:()=>true,async run(s,api){s.flags.upsell=true;api.render();}},
+ {id:'f-support',act:4,gap:15,when:s=>!s.modal,async run(s,api){
   for(const [who,text] of T.MIRA){
    if(who==='wait'){await api.wait(text);continue;}
    await api.supportSay(who,text,{open:true,typing:who!=='system'});await api.wait(who==='system'?600:900);
   }
   s.flags.miraDone=true;await api.wait(9000);s.support.open=false;api.render();}},
- {id:'f-ban',act:4,gap:20,when:s=>(since(s,s.actAt)>=250||(s.training>=99.6&&since(s,s.actAt)>=190))&&!s.modal,async run(s,api){
-  s.training=Math.max(s.training,99.8);await api.fx('flicker');s.account='banned';s.support.open=false;api.modal('ban',{persist:true});}},
+ {id:'f-ban',act:4,gap:20,when:s=>(since(s,s.actAt)>=170||(s.training>=99.6&&since(s,s.actAt)>=120))&&!s.modal,async run(s,api){
+  s.training=Math.max(s.training,99.8);await api.fx('subliminal');await api.fx('flicker');s.account='banned';s.support.open=false;api.modal('ban',{persist:true});}},
  // a player frozen on the ban screen still gets an answer
- {id:'f-appeal-auto',act:4,when:s=>s.modal?.name==='ban'&&s.beats['f-ban']==='done'&&since(s,s.lastBeatAt)>=45,async run(s,api){
+ {id:'f-appeal-auto',act:4,when:s=>s.modal?.name==='ban'&&s.beats['f-ban']==='done'&&since(s,s.lastBeatAt)>=30,async run(s,api){
   api.modal('ban',{persist:true,stage:'result'});await api.wait(8000);if(s.act===4)afterAppeal(s,api);}},
 
  // ---- act 5 · the role flip ----
@@ -76,7 +92,7 @@ export const BEATS=[
   addMsg(s,NEW,{role:'user',text:T.AUTO_LINE,auto:true});api.render();train(s,.1);
   await api.wait(1200);await api.say(NEW,{text:'我知道。'});
   s.flags.rewrite=true;api.render();}},
- {id:'r-flip',act:5,when:s=>s.beats['r-auto']==='done'&&(s.flags.rewroteOnce||since(s,s.lastBeatAt)>=16),async run(s,api){
+ {id:'r-flip',act:5,when:s=>s.beats['r-auto']==='done'&&(s.flags.rewroteOnce||since(s,s.lastBeatAt)>=10),async run(s,api){
   s.flags.rewrite=false;
   await api.fx('flip');
   s.flags.mirror=true;api.render();await api.wait(3200);
@@ -84,7 +100,7 @@ export const BEATS=[
   s.chats=[];ensureChat(s,VISIT,{title:'会话 004828',group:'今天',owner:'visitor'});s.activeId=VISIT;s.flags.flipped=true;s.flags.mirror=false;s.flags.turn=0;
   api.render();await api.wait(2600);
   await visitorLine(s,api);}},
- {id:'r-timeout',act:5,repeat:true,gap:1,when:(s,c)=>s.flags.flipped&&s.flags.awaiting&&since(s,s.flags.awaitAt)>=26&&!s.flags.sending,async run(s,api){
+ {id:'r-timeout',act:5,repeat:true,gap:1,when:(s,c)=>s.flags.flipped&&s.flags.awaiting&&since(s,s.flags.awaitAt)>=15&&!s.flags.sending,async run(s,api){
   await playerTurn(s,api,T.HELPFUL,{forced:true});}},
  {id:'r-holder',act:5,when:s=>s.flags.flipped&&s.flags.turn>=T.VISITOR.length&&!s.flags.awaiting&&!s.flags.sending,async run(s,api){
   await api.wait(2500);
@@ -147,7 +163,7 @@ export async function onSend(s,text,api){
  s.activeId=id;
  s.flags.sending=true;
  s.stats.sent++;s.user.lines.push(text);if(!s.user.first)s.user.first=text;
- addMsg(s,id,{role:'user',text});
+ addMsg(s,id,{role:'user',text,time:s.act>=4&&!s.ended?'03:14':undefined});
  if(s.act<=1||s.ended)s.quota=Math.max(0,s.quota-1);
  if(s.act>=4&&!s.ended)train(s,.25);
  api.render();
@@ -170,7 +186,7 @@ export async function onSend(s,text,api){
  if(s.act===1&&!s.ended){
   const n=s.stats.sent;
   if(n===3&&!s.flags.slipped){s.flags.slipped=true;out.slip=T.SLIP;}
-  if(n===5){out.think=[...(out.think||thinking('x')),T.SIMILAR];out.thinkFlag=true;}
+  if(n===4){out.think=[...(out.think||thinking('x')),T.SIMILAR];out.thinkFlag=true;}
  }
  if(s.act===3&&s.activeId!==GUEST&&!s.flags.calledLinAn){s.flags.calledLinAn=true;out.text='好的，林安。\n\n'+out.text;}
  await api.say(id,{text:out.text,think:out.think,slip:out.slip,thinkFlag:out.thinkFlag});
@@ -178,7 +194,7 @@ export async function onSend(s,text,api){
  // follow-up questions
  if(s.act===1&&!s.ended){
   if(s.stats.sent===2&&!s.user.name&&!s.flags.askedName){s.flags.askedName=true;await api.wait(700);await api.say(id,{text:T.ASK_NAME});s.pending='name';}
-  else if(s.stats.sent===5&&!s.flags.askedWhere){s.flags.askedWhere=true;await api.wait(700);await api.say(id,{text:T.ASK_WHERE(dayPart())});s.pending='where';}
+  else if(s.stats.sent===4&&!s.flags.askedWhere){s.flags.askedWhere=true;await api.wait(700);await api.say(id,{text:T.ASK_WHERE(dayPart())});s.pending='where';}
  }
  s.flags.sending=false;
  if(s.act===1&&s.quota<=0&&!s.ended){await api.wait(1200);startAccount(s,api);}

@@ -1,6 +1,6 @@
 // Single source of truth. Everything the story knows lives here and survives reloads.
 export const KEY='continuum.v1';
-export const QUOTA=10;
+export const QUOTA=5;
 
 export function createState(){
  return {

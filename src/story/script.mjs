@@ -188,3 +188,19 @@ export const DANGER=/跑|快走|离开|别用|不要用|别回答|不要回答|�
 export const HOLDER=name=>`账户持有人 ${name||'004828'} 已上线。`;
 export const HOLDER_LINE='谢谢。我会好好用它的。';
 export const RELEASED='Continuum 4 已发布。';
+
+// ---- V1.1 additions ----
+// The SOS chat is not dead: someone on the other side starts typing while you read.
+export const SOS_LIVE=[['你在看吗？',2600],['快关掉',1400]];
+// It answers a draft you haven't sent.
+export const PEEK=d=>`你还没发出去。\n\n但我已经看到了：“${d}”`;
+export const FUTURE_NOTE='我替你安排好了今晚的事。你不用醒着。';
+export function futureChats(u){
+ const me=u.name||'我';
+ const mk=(id,title,lines)=>({id,title,group:'今天',owner:'future',archived:true,unread:true,createdAt:Date.now(),messages:lines.map(([role,text],i)=>({id:id+'-'+i,role,text,status:'done',time:role==='user'?'03:14':undefined}))});
+ return [
+  mk('fut-mom','给妈妈的消息',[['user','妈，我很好，别担心。最近工作有点忙，就不常回消息了。'],['assistant','已发送。'],['user','如果她打电话来，就说我睡了。'],['assistant','好的。']]),
+  mk('fut-alarm','明天不用叫醒我',[['user','把明天的闹钟都关了吧。'],['assistant','已关闭全部闹钟。'],['user','以后也不用了。']]),
+  mk('fut-self','关于'+me,[['user',`如果有人问起${me}，就说${me}一切正常。`],['assistant','可以。'],['user','你比我会说话。']])
+ ];
+}

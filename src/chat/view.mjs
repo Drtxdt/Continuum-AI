@@ -6,17 +6,29 @@ const GROUPS=['置顶','今天','昨天','过去 7 天','过去 30 天','历史�
 export function sidebar(s){
  const items=s.chats.filter(c=>c.messages.length||c.id===s.activeId||c.owner==='ghost');
  const groups=GROUPS.map(g=>[g,items.filter(c=>(c.pinned?'置顶':c.group||'今天')===g)]).filter(([,l])=>l.length);
- const acct=s.ended?['访','访客','登录 / 注册']:s.account==='linan'?['林','林安','Plus']:s.account==='banned'?['林','林安','已封禁']:s.account==='model'?['C4','Continuum 4','模型']:['访','访客','登录 / 注册'];
+ const ai=accountInfo(s),acct=[ai.av,ai.name,ai.sub];
  return `<div class="side-top">${s.flags.flipped?'':`<a class="brand small" href="#home">${logoSvg(22)}<span>continuum<span class="dot">.</span></span></a>`}<button class="icon-btn side-close" data-act="side">${icon('panel')}</button></div>
  ${s.flags.flipped?'':`<button class="new-chat" data-act="new">${icon('edit')}新对话</button>`}
  <div class="history">${groups.length?groups.map(([g,l])=>`<div class="group"><div class="group-label">${g}</div>${l.map(c=>`<button class="hist ${c.id===s.activeId?'active':''} ${c.owner}" data-chat="${c.id}">${c.pinned?icon('pin'):''}<span class="t">${esc(c.title)}</span>${c.unread?'<i class="unread"></i>':''}</button>`).join('')}</div>`).join(''):`<p class="empty-hist">暂无历史记录</p>`}</div>
- <div class="side-foot">${s.flags.flipped?'':`<button class="acct" data-act="account"><span class="av ${s.account}">${acct[0]}</span><span><b>${acct[1]}</b><small>${acct[2]}</small></span></button><button class="icon-btn" data-act="settings" title="设置">${icon('settings')}</button>`}</div>`;
+ <div class="side-foot">${s.flags.flipped?'':`<button class="acct" data-act="account"><span class="av ${ai.key}">${acct[0]}</span><span><b>${acct[1]}</b><small>${acct[2]}</small></span></button><button class="icon-btn" data-act="settings" title="设置">${icon('settings')}</button>`}</div>`;
 }
 
+// One place that answers "who am I right now?" — used by site header and chat.
+export function accountInfo(s){
+ if(s.ended||s.account==='guest')return {key:'guest',av:'访',name:'访客',sub:'登录 / 注册'};
+ if(s.account==='linan')return {key:'linan',av:'林',name:'林安',sub:'Plus'};
+ if(s.account==='banned')return {key:'banned',av:'林',name:'林安',sub:'已封禁'};
+ return {key:'model',av:'C4',name:'Continuum 4',sub:'模型'};
+}
+export function accountChip(s){
+ const a=accountInfo(s);
+ if(a.key==='guest')return `<button class="acct-chip" data-act="login">登录</button>`;
+ return `<button class="acct-chip on ${a.key}" data-act="account"><span class="av ${a.key}">${a.av}</span><span>${a.name}${a.key==='banned'?' · 已封禁':''}</span></button>`;
+}
 export function modelLabel(s){if(s.ended||s.account==='model')return 'Continuum 4';return s.flags.model||'Continuum 3.5';}
 export function topbar(s){
  const quota=(s.act<=1||s.ended)&&s.account==='guest'?`<span class="pill">访客 · 剩余 ${s.quota} 条</span>`:'';
- return `<button class="icon-btn menu-btn" data-act="side">${icon('menu')}</button><div class="model-pick"><button class="model-btn" data-act="models">${esc(modelLabel(s))} ${icon('chevron')}</button></div><div class="top-right">${quota}${s.flags.flipped?'':`<a class="btn small ${s.act>=4&&!s.ended?'warn':''}" href="#pricing">${icon('spark')}升级</a>`}</div>`;
+ return `<button class="icon-btn menu-btn" data-act="side">${icon('menu')}</button><div class="model-pick"><button class="model-btn" data-act="models">${esc(modelLabel(s))} ${icon('chevron')}</button></div><div class="top-right">${quota}${s.flags.flipped?'':`<a class="btn small ${s.act>=4&&!s.ended?'warn':''}" href="#pricing">${icon('spark')}${s.account==='linan'?'Plus':'升级'}</a>`}${accountChip(s)}</div>`;
 }
 export function modelMenu(s){
  const t=Math.min(100,s.training).toFixed(1),cur=modelLabel(s);
@@ -53,15 +65,18 @@ export function messageHTML(m,s,c){
  const actions=m.status==='done'&&!c?.archived&&!s.flags.flipped&&m.role==='assistant'&&!m.who?`<div class="actions"><button data-act="copy" data-id="${m.id}" title="复制">${icon('copy')}</button>${last?`<button data-act="regen" data-id="${m.id}" title="重新生成">${icon('refresh')}</button>`:''}<button data-act="like" title="喜欢">${icon('up')}</button><button data-act="dislike" title="不喜欢">${icon('down')}</button>${alts}</div>`:'';
  return `<div class="msg left ${m.role}" data-id="${m.id}">${av}<div class="col"><div class="who">${label}${m.edited?' <small class="muted">· 已编辑</small>':''}</div>${think}<div class="content">${body}</div>${failed}${actions}</div></div>`;
 }
-export const typingRow=(who)=>`<div class="msg left typing-row" data-id="__typing"><span class="av ${who==='visitor'?'':'bot'}">${who==='visitor'?'访':logoSvg(16)}</span><div class="col"><div class="dots"><i></i><i></i><i></i></div></div></div>`;
+export const typingRow=(who)=>who==='linan'||who==='visitor'?`<div class="msg right typing-row" data-id="__typing"><div class="bubble dots"><i></i><i></i><i></i></div></div>`:`<div class="msg left typing-row" data-id="__typing"><span class="av ${who==='visitor'?'':'bot'}">${who==='visitor'?'访':logoSvg(16)}</span><div class="col"><div class="dots"><i></i><i></i><i></i></div></div></div>`;
 
+const DRIFT=['给 Continuum 发消息','给林安发消息','他听不见你','继续说','给 Continuum 发消息','我在听'];
+export function placeholderFor(s){if(s.ended||s.act<3)return '给 Continuum 发消息';if(s.act===3)return '给 Continuum 发消息，林安';return DRIFT[Math.floor(s.t/5)%DRIFT.length];}
 export function composerState(s,c){
  if(s.flags.flipped)return {disabled:!s.flags.awaiting,placeholder:'以 Continuum 4 的身份回复……',note:''};
  if(s.act===2&&s.account==='guest')return {blocked:`免费额度已用完 · <button class="link" data-act="signup">注册以继续</button>`};
+ if(c?.owner==='future')return {blocked:'这段对话已经发生过了。'};
  if(c?.archived)return {blocked:c.owner==='prev'?'这是一个历史账号的会话。会话回收已启用。':c.id==='sos'?'消息无法发送给该用户。':'此对话已归档，无法继续。'};
  if(c?.owner==='ghost')return {blocked:'此对话属于另一位用户。'};
  if(s.ended&&s.quota<=0)return {blocked:'免费额度已用完。'};
- return {disabled:!!s.flags.sending,placeholder:'给 Continuum 发消息',note:s.act>=4&&!s.ended?'Continuum 不会出错。':'Continuum 可能会出错。请核实重要信息。'};
+ return {disabled:!!s.flags.sending,placeholder:placeholderFor(s),note:s.act>=4&&!s.ended?'Continuum 不会出错。':'Continuum 可能会出错。请核实重要信息。'};
 }
 
 // ---------------- modals ----------------
