@@ -1,0 +1,11 @@
+import release35 from './editorial/release-35.webp';
+import researchLab from './editorial/research-lab.webp';
+import datacenter from './editorial/datacenter.webp';
+import architecture from './editorial/customer-architecture.webp';
+import logistics from './editorial/customer-logistics.webp';
+import context from './editorial/research-context.webp';
+import safety from './editorial/safety-review.webp';
+import developer from './editorial/developer-workspace.webp';
+import publishing from './editorial/customer-publishing.webp';
+import evaluation from './editorial/model-evaluation.webp';
+export const IMAGES={'release-35':release35,'research-lab':researchLab,datacenter,'customer-architecture':architecture,'customer-logistics':logistics,'research-context':context,'safety-review':safety,'developer-workspace':developer,'customer-publishing':publishing,'model-evaluation':evaluation};

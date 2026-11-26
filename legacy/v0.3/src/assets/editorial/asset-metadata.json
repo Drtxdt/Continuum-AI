@@ -1,0 +1,50 @@
+[
+  {
+    "name": "release-35",
+    "width": 1536,
+    "height": 1024,
+    "originalBytes": 2351813,
+    "webpBytes": 103046,
+    "quality": 82
+  },
+  {
+    "name": "research-lab",
+    "width": 1536,
+    "height": 1024,
+    "originalBytes": 2443278,
+    "webpBytes": 132146,
+    "quality": 78
+  },
+  {
+    "name": "datacenter",
+    "width": 1536,
+    "height": 1024,
+    "originalBytes": 2863094,
+    "webpBytes": 145738,
+    "quality": 46
+  },
+  {
+    "name": "customer-architecture",
+    "width": 1536,
+    "height": 1024,
+    "originalBytes": 2440989,
+    "webpBytes": 148008,
+    "quality": 82
+  },
+  {
+    "name": "customer-logistics",
+    "width": 1536,
+    "height": 1024,
+    "originalBytes": 2228978,
+    "webpBytes": 142980,
+    "quality": 82
+  },
+  {
+    "name": "research-context",
+    "width": 1536,
+    "height": 1024,
+    "originalBytes": 2186136,
+    "webpBytes": 123604,
+    "quality": 82
+  }
+]
