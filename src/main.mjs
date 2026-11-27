@@ -18,8 +18,20 @@ const $=sel=>document.querySelector(sel);
 const app=$('#app'),overlay=$('#overlay-root'),toastRoot=$('#toast-root');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let shellFor=null,draftWatch=null,lastSite='',typingFor=null,modelOpen=false,lastTyped='',peekTimer=null;
-let FOLLOWER=false;
-const persist=()=>{if(!FOLLOWER)save(store,s);};
+let FOLLOWER=false,resetting=false;
+const persist=()=>{if(!FOLLOWER&&!resetting)save(store,s);};
+
+function resetExperience(erase=false){
+ // Reload fires pagehide. Disable every old-document save path before deleting
+ // storage, including autosave and completions of pending story operations.
+ if(resetting)return;
+ resetting=true;
+ s.paused=true;
+ fx.stopAudio();
+ if(erase)wipe(store);else restart(store);
+ history.replaceState(null,'','#home');
+ location.reload();
+}
 
 // ---------------- the api the director uses ----------------
 // One output queue: messages never interleave. During a critical scene, lower-priority
@@ -256,8 +268,8 @@ document.addEventListener('click',async e=>{
   case 'about':api.modal('about');break;
   case 'close':if(!['ban','exited'].includes(s.modal?.name)){s.modal=null;renderModal();}break;
   case 'close-ban':break;
-  case 'restart':if(confirm('重新开始？当前进度会被清除。')){fx.stopAudio();restart(store);location.hash='#home';location.reload();}break;
-  case 'erase':if(confirm('清除全部数据？包括所有进度和记录。')){fx.stopAudio();wipe(store);location.hash='#home';location.reload();}break;
+  case 'restart':if(confirm('重新开始？当前进度会被清除。'))resetExperience();break;
+  case 'erase':if(confirm('清除全部数据？包括所有进度和记录。'))resetExperience(true);break;
   case 'exit':s.paused=true;fx.stopAudio();fx.restoreTitle();api.modal('exited',{persist:true});persist();break;
   case 'resume':s.paused=false;s.modal=null;render();persist();break;
   case 'take-tab':tabs.take();break;
@@ -423,6 +435,7 @@ initSignals(()=>s,{
 
 let last=performance.now(),lastBroadcast=0;
 setInterval(()=>{
+ if(resetting)return;
  const now=performance.now(),dt=(now-last)/1000;last=now;
  ambient();
  if(FOLLOWER||document.hidden||(s.ended&&!DEBUG)){if(DEBUG)renderDebug();return;}
