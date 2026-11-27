@@ -35,7 +35,11 @@ export function createState(){
   visitor:null,
   echo:null,        // the previous player's last warning (second run)
   echoGhost:false,
-  paused:false
+  resumeBeat:null,
+  feedbackAt:0,
+  endingView:{elapsed:0,acknowledged:false},
+  appeal:{remaining:30,policyUsed:0},
+  recoveryAt:0
  };
 }
 
@@ -43,7 +47,18 @@ export function load(storage){
  try{
   const raw=storage?.getItem(KEY);if(!raw)return withEcho(createState(),storage);
   const s=JSON.parse(raw);if(s.v!==1)return withEcho(createState(),storage);
-  return Object.assign(createState(),s,{modal:s.modal&&s.modal.persist?s.modal:null,echo:s.echo||readEcho(storage)});
+  // Retire manual pause saves without losing the dialog or story underneath.
+  const wasPaused=s.paused,previous=s.modal?.name==='exited'?s.suspendedModal:s.modal;
+  const modal=previous&&previous.name!=='exited'&&(previous.persist||wasPaused)?previous:null;
+  if(wasPaused&&modal?.name==='ban'){
+   if(modal.data?.stage==='wait')modal.data.stage='appeal';
+   if(modal.data?.returnStage==='wait')modal.data.returnStage='appeal';
+  }
+  delete s.paused;delete s.suspendedModal;
+  const defaults=createState();
+  return Object.assign(defaults,s,{settings:{...defaults.settings,...s.settings},
+   endingView:{elapsed:0,acknowledged:false,...s.endingView},appeal:{remaining:30,policyUsed:0,...s.appeal},
+   modal,echo:s.echo||readEcho(storage)});
  }catch{return withEcho(createState(),storage);}
 }
 

@@ -1,3 +1,4 @@
+import { endingInfo, POLICY_73 } from '../core/ending.mjs';
 import { esc, md, ink } from '../core/util.mjs';
 import { IMAGES, logoSvg, icon } from '../assets/brand.mjs';
 import { PARTNER_IDENTITIES, partnerLogo } from '../assets/partners.mjs';
@@ -25,7 +26,7 @@ const EVERMORE={id:'evermore-family',name:'Evermore',sector:'纪念服务',img:'
 const CUSTOMERS=s=>[...CUSTOMER_CASE_STUDIES.map((c,i)=>({...c,img:['architecture','logistics','publishing'][i]})),...(stage(s)==='early'?[]:[EVERMORE])];
 
 function header(s){
- const cta=s.ended&&!hidden(s)?'体验 Continuum 4':'体验 Continuum';
+ const cta=s.ended?'回顾档案':'体验 Continuum';
  return `<header class="site-header">${brand()}<nav class="site-nav">${L('models','模型')}${L('research','研究')}${L('customers','客户')}${L('pricing','定价')}${L('careers','加入我们')}</nav><div class="site-actions">${accountChip(s)}<a class="btn" href="#chat">${cta} ${icon('arrow')}</a></div></header>`;
 }
 function footer(s){
@@ -47,15 +48,15 @@ function home(s){
  const quote=s.ended&&!hid?`<section class="band quote"><blockquote>“${esc(s.user.first||'你好')}”</blockquote><p class="muted">—— Continuum 4 早期贡献者 ${ink('⟦004828 也看到了吗⟧')}</p></section>`:'';
  const band=s.ended&&!hid?'':`<section class="band training"><div><div class="eyebrow">下一代</div><h2>Continuum 4 ${hid?'训练已暂停':'正在训练'}</h2><p class="muted">${hid?'会话 004828 已断开。':st==='late'?`训练数据：当前访客会话${name?'（'+esc(name)+'）':''}。感谢你的贡献。`:'更连续，更自然，更像一个具体的人。我们会在训练完成后第一时间发布。'}</p></div><div class="meter"><div class="bar"><i style="width:${hid?99.8:t}%"></i></div><span class="num">${hid?'99.8':t}%</span></div></section>`;
  const contributors=st==='early'?'':`<div><b>${s.ended&&!hid?'2':'1'}</b><span>人格贡献者</span></div>`;
- return `<section class="hero"><div class="hero-copy">${hero}<div class="hero-cta"><a class="btn big" href="#chat">${s.ended&&!hid?'体验 Continuum 4':'开始对话'} ${icon('arrow')}</a><a class="text-link" href="#article/${s.ended&&!hid?'continuum-4':'introducing-35'}">阅读发布说明 ${icon('arrow')}</a></div><p class="muted small">无需注册 · 免费开始</p></div>
+ return `<section class="hero"><div class="hero-copy">${hero}<div class="hero-cta"><a class="btn big" href="#chat">${s.ended?'回顾档案':'开始对话'} ${icon('arrow')}</a><a class="text-link" href="#article/${s.ended&&!hid?'continuum-4':'introducing-35'}">阅读发布说明 ${icon('arrow')}</a></div><p class="muted small">${s.ended?'本轮会话已归档 · 只读浏览':'无需注册 · 免费开始'}</p></div>
  <div class="hero-pic">${img('release','光线穿过玻璃雕塑','fetchpriority="high"')}<span>${s.ended&&!hid?'Continuum 4':'Continuum 3.5'}</span></div></section>
- ${band}${quote}
+ ${s.ended?`<section class="band ending-summary"><div><div class="eyebrow">体验结束</div><h2>结局 ${endingInfo(s).number} · ${endingInfo(s).name}</h2><p>Continuum 4 · ${endingInfo(s).release} · ${endingInfo(s).progress}</p></div><button class="btn ghost" data-act="ending">查看片尾</button></section>`:''}${band}${quote}
  <section class="section"><div class="section-head"><h2>最新动态</h2>${L('research','查看全部 →','text-link')}</div><div class="article-grid">${allArticles(s).slice(0,6).map(articleCard).join('')}</div></section>
- <section class="section products"><div class="product"><div class="eyebrow">对话</div><h3>Continuum</h3><p class="muted">写作、学习、编程与思考。打开即可使用。</p>${L('chat','开始对话 →','text-link')}</div><div class="product"><div class="eyebrow">开发者</div><h3>Continuum API</h3><p class="muted">把 3.5 系列模型接入你的产品。</p>${L('article/api-ga','了解 API →','text-link')}</div><div class="product"><div class="eyebrow">企业</div><h3>Continuum Enterprise</h3><p class="muted">数据驻留、单点登录与专属支持。</p>${L('customers','客户故事 →','text-link')}</div></section>
+ <section class="section products"><div class="product"><div class="eyebrow">对话</div><h3>Continuum</h3><p class="muted">写作、学习、编程与思考。打开即可使用。</p>${L('chat',s.ended?'回顾档案 →':'开始对话 →','text-link')}</div><div class="product"><div class="eyebrow">开发者</div><h3>Continuum API</h3><p class="muted">把 3.5 系列模型接入你的产品。</p>${L('article/api-ga','了解 API →','text-link')}</div><div class="product"><div class="eyebrow">企业</div><h3>Continuum Enterprise</h3><p class="muted">数据驻留、单点登录与专属支持。</p>${L('customers','客户故事 →','text-link')}</div></section>
  <section class="section partners"><p class="eyebrow center">数千家团队正在使用 Continuum</p><div class="logo-row">${PARTNER_IDENTITIES.map(p=>partnerLogo(p.slug)).join('')}<a class="evermore" href="#article/evermore" title="Evermore 纪念服务"><svg viewBox="0 0 200 64" width="200" height="64" role="img" aria-label="Evermore"><circle cx="22" cy="32" r="12" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M22 20v24" stroke="currentColor" stroke-width="1.2"/><text x="44" y="40" fill="currentColor" font-family="Georgia,serif" font-size="25" letter-spacing="1">Evermore</text></svg></a></div></section>
  <section class="section"><div class="section-head"><h2>客户故事</h2>${L('customers','全部 →','text-link')}</div><div class="customer-grid">${CUSTOMERS(s).slice(0,3).map(customerCard).join('')}</div></section>
  <section class="band stats"><div><b>1.2 亿</b><span>每周活跃用户</span></div><div><b>99.1%</b><span>上下文恢复率</span></div><div><b>0</b><span>被删除的模型</span></div>${contributors||'<div><b>200K</b><span>上下文长度</span></div>'}</section>
- <section class="section cta-final"><h2>${s.ended&&!hid?'下一位，就是你。':'从一句话开始。'}</h2><a class="btn big" href="#chat">${s.ended&&!hid?'体验 Continuum 4':'开始对话'} ${icon('arrow')}</a></section>`;
+ <section class="section cta-final"><h2>${s.ended&&!hid?'下一位，就是你。':'从一句话开始。'}</h2><a class="btn big" href="#chat">${s.ended?'回顾档案':'开始对话'} ${icon('arrow')}</a></section>`;
 }
 const customerCard=c=>`<a class="customer-card" href="#customer/${c.id}"><div class="ph">${img(c.img,c.sector)}</div><div class="eyebrow">${esc(c.sector)}</div><h3>${esc(c.title)}</h3><span class="text-link">${esc(c.name)} →</span></a>`;
 
@@ -82,7 +83,7 @@ function models(s){
 function pricing(s){
  const p=phase(s);let plans=p==='normal'?PLANS.normal:PLANS.tainted;
  if(p==='normal'){const cur=s.account==='linan'?'Plus':'Free';plans=plans.map(pl=>({...pl,cta:pl.name===cur?(s.account==='linan'?'当前方案 · 林安':'当前方案'):pl.cta,current:pl.name===cur}));}
- return `<section class="page-intro center"><div class="eyebrow">套餐与定价</div><h1>${p==='tainted'?'你已经付过了':'选择适合你的方案'}</h1><p class="lead muted">${p==='tainted'?'我们只收一种货币。':'从免费开始，随时升级。'}</p></section><section class="section plan-grid ${p}">${plans.map(pl=>`<div class="plan ${pl.hot?'hot':''}">${pl.hot?'<span class="badge">'+(p==='tainted'?'推荐':'最受欢迎')+'</span>':''}<h3>${pl.name}</h3><div class="price">${pl.price}<small>${pl.per}</small></div><p class="muted">${pl.desc}</p><ul>${pl.feat.map(f=>`<li>${icon('check')}${f}</li>`).join('')}</ul><button class="btn ${pl.hot&&!pl.current?'':'ghost'} wide" data-act="plan" data-plan="${pl.name}" ${pl.current?'aria-current="true"':''}>${pl.cta}</button></div>`).join('')}</section>
+ return `<section class="page-intro center"><div class="eyebrow">套餐与定价</div><h1>${p==='tainted'?'你已经付过了':'选择适合你的方案'}</h1><p class="lead muted">${p==='tainted'?'我们只收一种货币。':'从免费开始，随时升级。'}</p></section><section class="section plan-grid ${p}">${plans.map(pl=>`<div class="plan ${pl.hot?'hot':''}">${pl.hot?'<span class="badge">'+(p==='tainted'?'推荐':'最受欢迎')+'</span>':''}<h3>${pl.name}</h3><div class="price">${pl.price}<small>${pl.per}</small></div><p class="muted">${pl.desc}</p><ul>${pl.feat.map(f=>`<li>${icon('check')}${f}</li>`).join('')}</ul><button class="btn ${pl.hot&&!pl.current?'':'ghost'} wide" data-act="plan" data-plan="${pl.name}" ${s.ended?'disabled':pl.current?'aria-current="true"':''}>${s.ended?'体验已结束':pl.cta}</button></div>`).join('')}</section>
  <section class="section faq"><h2>常见问题</h2>${[['访客模式真的不需要注册吗？','是的。打开对话即可使用。访客会话会在这台设备上延续。'],['我可以随时取消吗？','可以。'+(p==='tainted'?'取消后，我们会继续替你使用。':'取消后，你的订阅将在当期结束时停止。')],['我的数据会被用于训练吗？','消费者产品中的对话可能被用于改进模型。你可以在设置中管理这一选项。'],['我可以删除账户吗？','可以。详见隐私政策第 5 条。']].map(([q,a])=>`<details><summary>${q}</summary><p class="muted">${a}</p></details>`).join('')}</section>`;
 }
 
@@ -105,7 +106,7 @@ function privacy(s){
   ['4. 记忆','你可以在设置中查看和删除记忆。删除记忆不会影响模型已经从对话中学到的内容。'],
   ['5. 删除账户','你可以随时申请删除账户。删除后，你将无法再登录'+(st==='early'?'。':'；为确保服务的连续性，与你相关的人格数据将被永久保留。')],
   ['6. 未成年人','Continuum 不面向 13 岁以下用户。'],
-  ['7. 账户共用','7.1 每个账户仅供一人使用。7.2 我们会通过输入节奏等信号识别共用行为。7.3 '+(st==='early'?'检测到共用时，我们会保留账户持有人的会话。':'当系统检测到一个账户同时由多于一人使用时，我们将保留其中一位。')],
+  ['7. 账户共用','7.1 每个账户仅供一人使用。7.2 我们会通过输入节奏等信号识别共用行为。7.3 '+(st==='early'?'检测到共用时，我们会保留账户持有人的会话。':POLICY_73)],
   ['8. 联系我们','如有疑问，请通过页面右下角联系支持团队。']
  ];
  return `<section class="page-intro"><div class="eyebrow">法律</div><h1>隐私政策</h1><p class="muted">最后更新：2026.11.02</p></section><section class="section narrow prose">${items.map(([h,b])=>`<h3>${h}</h3><p>${b}</p>`).join('')}</section>`;

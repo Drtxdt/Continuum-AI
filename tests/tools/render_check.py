@@ -25,7 +25,7 @@ def check(label, condition):
 
 
 def page_for(browser, **overrides):
-    state = {**base, 'paused': True, 'cookie': True, **overrides}
+    state = {**base, 'cookie': True, **overrides}
     ctx = browser.new_context(viewport={'width': 1300, 'height': 820})
     pg = ctx.new_page()
     pg.on('pageerror', lambda e: errors.append(str(e)))
