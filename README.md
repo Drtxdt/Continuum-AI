@@ -79,6 +79,7 @@ npm run dev            # 本地预览 http://127.0.0.1:4178
 npm test               # 节拍导演与问答引擎测试
 node tests/tools/trace.mjs                         # 打印三类模拟玩家的每幕耗时
 python -I tests/tools/browser_run.py 8             # 用 Chromium 以 8 倍速走完全流程并截图
+python -I tests/tools/render_check.py              # 检查重绘、输入保留、账户恢复与双标签页同步
 ```
 
 - 在地址后加 `?debug` 会显示节拍面板（当前幕、计时、各节拍状态），可以跳到任意一幕

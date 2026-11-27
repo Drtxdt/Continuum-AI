@@ -1,5 +1,6 @@
 import { load, save, wipe, restart, createState, chat, addMsg } from './core/state.mjs';
 import { esc, pick, stripInk, inkOf } from './core/util.mjs';
+import { patchHTML, patchNode } from './core/dom.mjs';
 import { sitePage } from './site/pages.mjs';
 import { placeholderFor, sidebar, topbar, modelMenu, emptyState, messageHTML, typingRow, composerState, modalHTML, supportHTML } from './chat/view.mjs';
 import { respond } from './chat/responder.mjs';
@@ -81,16 +82,16 @@ async function speak(chatId,m,{p=2}={}){
 async function stream(msg,text,append=false,pace=1){
  if(!append)msg.shown='';
  const node=()=>document.querySelector(`[data-id="${msg.id}"] .content p`);
- if(fx.reduced()){msg.shown+=text;const el=node();if(el)el.innerHTML=esc(stripInk(msg.shown)).replace(/\n/g,'<br>');return;}
+ if(fx.reduced()){msg.shown+=text;const el=node();if(el)patchHTML(el,esc(stripInk(msg.shown)).replace(/\n/g,'<br>'));return;}
  let i=0;
  while(i<text.length){
   const n=1+Math.floor(Math.random()*3);msg.shown+=text.slice(i,i+n);i+=n;
-  const el=node();if(el)el.innerHTML=esc(stripInk(msg.shown)).replace(/\n/g,'<br>')+'<span class="caret"></span>';
+  const el=node();if(el)patchHTML(el,esc(stripInk(msg.shown)).replace(/\n/g,'<br>')+'<span class="caret"></span>');
   if(s.activeId&&chat(s,s.activeId)?.messages.includes(msg))scrollDown();
   const ch=text[i-1];await sleep(pace*(/[。！？\n]/.test(ch)?160:/[，、：]/.test(ch)?80:18+Math.random()*26)/SPEED);
  }
 }
-async function unstream(msg,n){for(let k=0;k<n;k++){msg.shown=msg.shown.slice(0,-1);const el=document.querySelector(`[data-id="${msg.id}"] .content p`);if(el)el.innerHTML=esc(stripInk(msg.shown)).replace(/\n/g,'<br>')+'<span class="caret"></span>';await sleep(28/SPEED);}}
+async function unstream(msg,n){for(let k=0;k<n;k++){msg.shown=msg.shown.slice(0,-1);const el=document.querySelector(`[data-id="${msg.id}"] .content p`);if(el)patchHTML(el,esc(stripInk(msg.shown)).replace(/\n/g,'<br>')+'<span class="caret"></span>');await sleep(28/SPEED);}}
 
 // ---------------- rendering ----------------
 function render(){
@@ -104,12 +105,13 @@ function render(){
  renderModal();renderSupport();renderCookie();renderDebug();
 }
 function renderElsewhere(){
- shellFor=null;lastSite='';app.innerHTML=`<div class="elsewhere"><div class="modal"><div class="m-icon">${'<svg width="30" height="30" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><path d="M8.8 26.9C3.8 21.9 3.8 13.8 8.8 8.8s13.1-5 18.1 0l12.3 12.3c5 5 5 13.1 0 18.1s-13.1 5-18.1 0z"/><path d="m12.3 14.4 22.5 22.5"/></g></svg>'}</div><h2>Continuum 已在另一个窗口中打开</h2><p class="muted">同一时间只能在一个窗口中使用 Continuum。</p><button class="btn wide" data-act="take-tab">在此处使用</button></div></div>`;
- overlay.innerHTML='';overlay.dataset.h='';
+ if(shellFor==='elsewhere')return;
+ shellFor='elsewhere';lastSite='';app.dataset.route='elsewhere';app.innerHTML=`<div class="elsewhere"><div class="modal"><div class="m-icon">${'<svg width="30" height="30" viewBox="0 0 48 48"><g fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round"><path d="M8.8 26.9C3.8 21.9 3.8 13.8 8.8 8.8s13.1-5 18.1 0l12.3 12.3c5 5 5 13.1 0 18.1s-13.1 5-18.1 0z"/><path d="m12.3 14.4 22.5 22.5"/></g></svg>'}</div><h2>Continuum 已在另一个窗口中打开</h2><p class="muted">同一时间只能在一个窗口中使用 Continuum。</p><button class="btn wide" data-act="take-tab">在此处使用</button></div></div>`;
+ patchHTML(overlay,'');
 }
 function renderSite(){
  shellFor=null;const html=sitePage(s);
- if(html!==lastSite){const scroll=app.dataset.route===s.route?scrollY:0;app.innerHTML=html;lastSite=html;app.dataset.route=s.route;scrollTo(0,scroll);}
+ if(html!==lastSite){const sameRoute=app.dataset.route===s.route,scroll=sameRoute?scrollY:0;patchHTML(app,html,!sameRoute);lastSite=html;app.dataset.route=s.route;scrollTo(0,scroll);}
 }
 function renderChat(){
  lastSite='';
@@ -128,13 +130,13 @@ function renderChat(){
   ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer();}});
  }
  s.__peers=!FOLLOWER&&tabs.peers()>0;s.__follower=FOLLOWER;
- const side=$('#side'),sh=sidebar(s);if(side.dataset.h!==sh){side.innerHTML=sh;side.dataset.h=sh;}
- const top=$('#top'),th=topbar(s)+(modelOpen?modelMenu(s):'');if(top.dataset.h!==th){top.innerHTML=th;top.dataset.h=th;}
+ patchHTML($('#side'),sidebar(s));
+ patchHTML($('#top'),topbar(s)+(modelOpen?modelMenu(s):''));
  const banner=$('#banner');
  const bh=FOLLOWER?`<div class="sysprompt soft">你正在以另一位持有人的身份查看此会话。</div>`
   :s.flags.flipped?(s.flags.sysprompt?`<div class="sysprompt">${esc(T.SYSTEM_PROMPT)}</div>`:'')
   :s.flags.upsell&&!s.ended&&!s.flags.safe?`<div class="upsell"><svg class="icon" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3"/></svg><span>${T.UPSELL}</span><a href="#pricing" class="btn small">升级</a></div>`:'';
- if(banner.dataset.h!==bh){banner.innerHTML=bh;banner.dataset.h=bh;}
+ patchHTML(banner,bh);
  renderMessages();
  const c=chat(s,s.activeId),cs=composerState(s,c);
  const form=$('#composer form'),blocked=$('#composer .blocked'),note=$('#composer .note'),ta=form.querySelector('textarea');
@@ -155,12 +157,12 @@ function renderMessages(){
   let el=list.querySelector(`[data-id="${CSS.escape(m.id)}"]`);
   const key=[m.status,m.status==='streaming'?'':m.text,m.altIndex??'',m.alts?.length||0,!!s.flags.mirror,lastA===m.id,!!m.edited,FOLLOWER].join('|');
   if(!el){el=html(messageHTML(m,s,c));el.dataset.k=key;el.classList.add('enter');added=true;}
-  else if(el.dataset.k!==key&&m.status!=='streaming'){const n=html(messageHTML(m,s,c));n.dataset.k=key;el.replaceWith(n);el=n;}
+  else if(el.dataset.k!==key&&m.status!=='streaming'){const n=html(messageHTML(m,s,c));n.dataset.k=key;patchNode(el,n);}
   if(prev?prev.nextSibling!==el:list.firstChild!==el)prev?prev.after(el):list.prepend(el);
   prev=el;
  }
  const t=list.querySelector('[data-id="__typing"]');
- if(typingFor&&!t){list.appendChild(html(typingRow(typingFor)));added=true;}else if(!typingFor&&t)t.remove();else if(t)list.appendChild(t);
+ if(typingFor&&!t){list.appendChild(html(typingRow(typingFor)));added=true;}else if(!typingFor&&t)t.remove();else if(t&&t!==list.lastChild)list.appendChild(t);
  if(added)scrollDown();
 }
 const html=str=>{const d=document.createElement('div');d.innerHTML=str.trim();return d.firstChild;};
@@ -170,10 +172,17 @@ function renderModal(){
  if(FOLLOWER&&(s.act<3||s.ended))return;
  const m=FOLLOWER&&s.modal?.name!=='ban'?null:s.modal;
  const h=m?modalHTML(s,m):'';
- if(overlay.dataset.h!==h){overlay.innerHTML=h;overlay.dataset.h=h;overlay.querySelector('textarea')?.focus();
-  if(s.modal?.name==='recover'&&(s.modal.data.step||0)===2)autoFillLastLeft();}
+ const textarea=overlay.querySelector('textarea'),autofill=overlay.querySelector('input.autofill');
+ if(patchHTML(overlay,h)){
+  const next=overlay.querySelector('textarea');if(next&&next!==textarea)next.focus();
+  if(s.modal?.name==='recover'&&(s.modal.data.step||0)===2&&overlay.querySelector('input.autofill')!==autofill)autoFillLastLeft();}
 }
-function renderSupport(){let r=$('#support-root');if(!r){r=document.createElement('div');r.id='support-root';document.body.appendChild(r);}const h=FOLLOWER||s.flags.flipped||s.modal?.name==='ban'||(s.route==='chat'&&!s.support.open&&!s.support.preview&&!s.support.unread)?'':supportHTML(s);if(r.dataset.h!==h){r.innerHTML=h;r.dataset.h=h;const b=r.querySelector('.sp-body');if(b)b.scrollTop=b.scrollHeight;}}
+function renderSupport(){
+ let r=$('#support-root');if(!r){r=document.createElement('div');r.id='support-root';document.body.appendChild(r);}
+ const body=r.querySelector('.sp-body'),atBottom=!body||body.scrollHeight-body.clientHeight-body.scrollTop<40;
+ const h=FOLLOWER||s.flags.flipped||s.modal?.name==='ban'||(s.route==='chat'&&!s.support.open&&!s.support.preview&&!s.support.unread)?'':supportHTML(s);
+ if(patchHTML(r,h)&&atBottom){const b=r.querySelector('.sp-body');if(b)b.scrollTop=b.scrollHeight;}
+}
 function renderCookie(){let r=$('#cookie-root');if(!r){r=document.createElement('div');r.id='cookie-root';document.body.appendChild(r);}const h=s.cookie||s.route==='chat'?'':s.ended?`<div class="cookie"><p>我们已经记住你了。</p><div><button class="btn small" data-act="cookie">好的</button></div></div>`:`<div class="cookie"><p>我们使用 Cookie 记住你，为你提供连续的体验。了解更多请阅读<a href="#privacy">隐私政策</a>。</p><div><button class="btn small ghost" data-act="cookie">接受</button><button class="btn small" data-act="cookie">全部接受</button></div></div>`;if(r.dataset.h!==h){r.innerHTML=h;r.dataset.h=h;}}
 function renderDebug(){if(!DEBUG)return;let r=$('#debug-root');if(!r){r=document.createElement('div');r.id='debug-root';document.body.appendChild(r);}r.innerHTML=`<b>debug</b> ${FOLLOWER?'FOLLOWER · ':''}act ${s.act} · t ${s.t.toFixed(0)}s · act+${(s.t-s.actAt).toFixed(0)}s · ×${SPEED} · train ${s.training}${s.stage?' · stage '+s.stage:''}<br>${[0,1,2,3,4,5,6].map(a=>`<button data-jump="${a}">${a}</button>`).join('')} <button data-act="erase">reset</button><br><small>${BEATS.filter(b=>b.act===s.act).map(b=>`${b.id}:${s.beats[b.id]||'–'}`).join(' ')}</small>`;}
 
@@ -394,7 +403,7 @@ const tabs=initTabs({
   if(FOLLOWER){s.flags.mirror=s.act>=3&&!s.ended;}else{s.flags.mirror=false;}
   shellFor=null;render();
  },
- onPeer(){if(!FOLLOWER&&s.route==='chat'){const side=$('#side');if(side){s.__peers=tabs.peers()>0;const sh=sidebar(s);if(side.dataset.h!==sh){side.innerHTML=sh;side.dataset.h=sh;}}}},
+ onPeer(){if(!FOLLOWER&&s.route==='chat'){const side=$('#side');if(side){s.__peers=tabs.peers()>0;patchHTML(side,sidebar(s));}}},
  onMessage(m){
   if(m.type==='state'&&FOLLOWER){const r=s.route;s=load(store);s.route=r;s.flags.mirror=s.act>=3&&!s.ended;render();}
   // the holder is typing: the watcher sees it from the other side
